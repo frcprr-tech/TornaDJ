@@ -82,14 +82,22 @@ Library::SyncReport Library::syncFolders (const juce::StringArray& folders, cons
     }
     r.total = (int) onDisk.size();
 
+    // carpetas vigiladas que están conectadas, con su separador al final («/» en Linux, «\\» en Windows)
+    juce::StringArray watched;
+    for (const auto& f : folders)
+        if (juce::File (f).isDirectory()) watched.add (juce::File (f).getFullPathName() + juce::File::getSeparatorString());
     std::vector<LibEntry> missing;
     {
         const juce::ScopedLock sl (lock);
         for (const auto& [path, e] : entries)
         {
             bool underWatched = false;
-            for (const auto& f : folders)
-                if (juce::File (f).isDirectory() && path.startsWith (juce::File (f).getFullPathName() + "/")) underWatched = true;
+            for (const auto& w : watched)
+               #if JUCE_WINDOWS
+                if (path.startsWithIgnoreCase (w)) underWatched = true;   // en Windows «C:\Música» y «c:\música» son la misma carpeta
+               #else
+                if (path.startsWith (w)) underWatched = true;
+               #endif
             if (underWatched && onDisk.count (path) == 0 && ! juce::File (path).existsAsFile()) missing.push_back (e);
         }
         for (const auto& p : onDisk) if (entries.find (p) == entries.end()) r.added.add (p);

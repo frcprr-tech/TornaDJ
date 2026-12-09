@@ -42,8 +42,11 @@ void dedupe (std::vector<Candidate>& v)
 
 void guessFromFileName (const juce::String& fileName, juce::String& artist, juce::String& title)
 {
-    auto n = juce::File::createFileWithoutCheckingPath ("/" + fileName).getFileNameWithoutExtension()
-                 .replaceCharacter ('_', ' ').trim();
+    // nombre sin carpeta ni extensión, igual en Linux y en Windows (antes se usaba juce::File con «/»,
+    // que en Windows no es separador y dejaba el nombre entero con la barra delante)
+    auto n = fileName.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
+    if (n.lastIndexOfChar ('.') > 0) n = n.upToLastOccurrenceOf (".", false, false);
+    n = n.replaceCharacter ('_', ' ').trim();
     // quita números de pista al principio («01 - », «01. »)
     while (n.isNotEmpty() && juce::CharacterFunctions::isDigit (n[0])) n = n.substring (1);
     n = n.trimCharactersAtStart (" .-)").trim();

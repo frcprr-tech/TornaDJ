@@ -676,6 +676,7 @@ int main (int argc, char** argv)
         for (int c = 1; c < 6; ++c)
         {
             const int N = 48000, off = c * N;
+            if ((size_t) (off + N) > s.size()) break;   // 6 s en bloques de 512 dejan unas muestras menos que 6 × 48000
             std::vector<double> w ((size_t) N);
             for (int i = 0; i < N; ++i) { const double h = 0.5 - 0.5 * std::cos (2 * pi * i / N); w[(size_t) i] = s[(size_t) (off + i)] * h; total += w[(size_t) i] * w[(size_t) i]; }
             for (double f0 : { 220.0, 440.0 })
@@ -1580,10 +1581,11 @@ int main (int argc, char** argv)
         check (albums.size() == 1 && albums[0].artist == "Los Prueba & Amigos" && albums[0].year == "1998" && albums[0].tracks[0] == juce::String::fromUTF8 ("Canción uno")
                && albums[0].trackArtists[1] == "Invitada" && albums[0].trackArtists[0] == "Los Prueba & Amigos" && albums[0].label == "Discos Sur",
                "MusicBrainz: disco 2 de 2, artistas invitados y sello", albums.empty() ? juce::String ("ninguno") : albums[0].artist);
-        check (destinationFor (juce::File ("/m"), albums[0], 1, Format::Flac).getFullPathName() == "/m/Los Prueba & Amigos/Grandes " + juce::String::fromUTF8 ("Éxitos") + " (1998)/02 - Dos.flac",
+        check (destinationFor (juce::File ("/m"), albums[0], 1, Format::Flac) == juce::File ("/m").getChildFile ("Los Prueba & Amigos").getChildFile ("Grandes " + juce::String::fromUTF8 ("Éxitos") + " (1998)").getChildFile ("02 - Dos.flac"),
                "Carpeta Música/Artista/Álbum (año)/02 - Título.flac", destinationFor (juce::File ("/m"), albums[0], 1, Format::Flac).getFullPathName());
         check (safeName (juce::String::fromUTF8 ("AC/DC: ¿Live?.")) == juce::String::fromUTF8 ("AC-DC_ ¿Live_"), "Nombres válidos (sin / : ?)", safeName (juce::String::fromUTF8 ("AC/DC: ¿Live?.")));
 
+#if ! JUCE_WINDOWS   // en Windows el CD se lee con el lector de JUCE, no con cdparanoia
         // ripeo completo con un cdparanoia de mentira (la pista 3 con un trozo sin leer)
         const auto fake = dir.getChildFile ("cdparanoia");
         fake.replaceWithText ("#!/bin/sh\n"
@@ -1633,6 +1635,7 @@ int main (int argc, char** argv)
             check (rep.contains ("2 perfectas") && rep.contains ("1 con fallos") && calls >= 6, "Informe del CD", rep.fromFirstOccurrenceOf ("Resumen", true, false).upToFirstOccurrenceOf ("\n", false, false));
         }
         if (allSaved) dir.deleteRecursively();
+#endif
     }
 
     std::cout << "\nDuplicados\n";
@@ -1700,6 +1703,7 @@ int main (int argc, char** argv)
         check (found && lib2.recoveryNote.isNotEmpty(), "Base de datos dañada: recuperación automática", lib2.recoveryNote);
     }
 
+#if ! JUCE_WINDOWS   // solo Linux: en Windows los nombres de archivo siempre son Unicode
     std::cout << "\nNombres de archivo con codificación antigua\n";
     {
         const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("tornadj-pruebas-nombres");
@@ -1713,6 +1717,7 @@ int main (int argc, char** argv)
                "Latin-1 → UTF-8: «Canción de Muñoz.mp3» se puede abrir");
         dir.deleteRecursively();
     }
+#endif
 
     std::cout << "\nLetras sincronizadas (karaoke)\n";
     {
@@ -2104,6 +2109,7 @@ int main (int argc, char** argv)
                "Se propone el preset que corresponde a la controladora conectada");
     }
 
+#if ! JUCE_WINDOWS   // el «Demucs» de mentira es un guion de Linux
     std::cout << "\nStems con IA por trozos (empezando por donde suena)\n";
     {
         // un «Demucs» de mentira: voz = mitad de la señal, batería = un cuarto, bajo = nada
@@ -2152,6 +2158,7 @@ int main (int argc, char** argv)
         stems::demucsCacheDir (t->file).getParentDirectory().deleteRecursively();
         dir.deleteRecursively();
     }
+#endif
 
     std::cout << "\nEstructura de las canciones (frases)\n";
     {
