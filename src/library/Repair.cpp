@@ -331,7 +331,9 @@ bool undo (Library& lib, const juce::String& repairedPath, juce::String& restore
     { error = U ("no se pudo devolver el original a su carpeta"); return false; }
     lib.replacePath (repairedPath, target.getFullPathName());
     markForRecheck (lib, target.getFullPathName(), {});
-    if (rep.existsAsFile()) rep.moveToTrash();
+    // la reparada va a la papelera; si el sistema no tiene papelera (sin escritorio, carpeta Trash sin crear)
+    // se borra, para que no quede repetida junto al original devuelto (es un archivo que hizo TornaDJ)
+    if (rep.existsAsFile() && ! rep.moveToTrash()) rep.deleteFile();
     {
         const juce::ScopedLock sl (recLock);
         auto all = records();
