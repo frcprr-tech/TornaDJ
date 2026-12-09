@@ -23,6 +23,7 @@ if(JUCE_DIR)
     tornadj_patch_juce_glyphs(${JUCE_DIR})   # siempre: sin esto el programa puede cerrarse
     tornadj_patch_juce_pipes(${JUCE_DIR})    # siempre: sin esto la ventana puede congelarse
     add_subdirectory(${JUCE_DIR} JUCE)
+    set(TORNADJ_JUCE_SRC "${JUCE_DIR}")
 else()
     include(FetchContent)
     FetchContent_Declare(JUCE
@@ -39,6 +40,7 @@ else()
         tornadj_patch_juce_pipes(${juce_SOURCE_DIR})
         add_subdirectory(${juce_SOURCE_DIR} ${juce_BINARY_DIR})
     endif()
+    set(TORNADJ_JUCE_SRC "${juce_SOURCE_DIR}")   # JUCE descargado (GitHub Actions, rpmbuild)
 endif()
 
 # En sistemas sin las cabeceras de desarrollo de Xrandr/Xinerama/Xcursor/Xcomposite/XInput
@@ -175,14 +177,14 @@ if(WIN32)
          _ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
     # libwebp de JUCE: estos archivos llevan instrucciones AVX2 / SSE4.1 y eligen en marcha según la CPU
     foreach(_f dsp_dec_avx2 dsp_enc_avx2)
-        set_source_files_properties("${JUCE_DIR}/modules/juce_graphics/juce_graphics_libwebp_${_f}.c" PROPERTIES COMPILE_OPTIONS "-mavx2")
+        set_source_files_properties("${TORNADJ_JUCE_SRC}/modules/juce_graphics/juce_graphics_libwebp_${_f}.c" PROPERTIES COMPILE_OPTIONS "-mavx2")
     endforeach()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set_source_files_properties("${JUCE_DIR}/modules/juce_graphics/juce_graphics_Harfbuzz.cpp" PROPERTIES
+        set_source_files_properties("${TORNADJ_JUCE_SRC}/modules/juce_graphics/juce_graphics_Harfbuzz.cpp" PROPERTIES
             COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/clang-nan.h")
     endif()
     foreach(_f dsp_dec_sse41 dsp_enc_sse41)
-        set_source_files_properties("${JUCE_DIR}/modules/juce_graphics/juce_graphics_libwebp_${_f}.c" PROPERTIES COMPILE_OPTIONS "-msse4.1")
+        set_source_files_properties("${TORNADJ_JUCE_SRC}/modules/juce_graphics/juce_graphics_libwebp_${_f}.c" PROPERTIES COMPILE_OPTIONS "-msse4.1")
     endforeach()
 else()
     list(APPEND TORNADJ_DEFINES JUCE_ALSA=1 JUCE_JACK=1 JUCE_PLUGINHOST_LV2=1 JUCE_PLUGINHOST_LADSPA=1)
