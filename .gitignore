@@ -1,0 +1,15 @@
+# compilaciones y paquetes
+build*/
+dist*/
+out/
+Output/
+*.o
+*.obj
+# Python
+__pycache__/
+*.pyc
+# editores
+.vscode/
+.idea/
+*.swp
+.DS_Store

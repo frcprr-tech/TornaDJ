@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.tornadj.TornaDJ</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>TornaDJ</name>
+  <summary>Software de DJ de dos platos</summary>
+  <description>
+    <p>TornaDJ es un programa para mezclar música en directo con dos platos: detección automática de BPM y tonalidad,
+    SYNC, key lock, loops, hot cues, ecualizador con kill, filtro, efectos, preescucha por auriculares,
+    grabación de la mezcla y controladoras MIDI.</p>
+  </description>
+  <launchable type="desktop-id">org.tornadj.TornaDJ.desktop</launchable>
+  <categories><category>AudioVideo</category><category>Audio</category></categories>
+  <releases><release version="5.0.0~beta1" date="2026-11-23" type="development"/><release version="4.9.0" date="2026-11-23"/><release version="4.8.0" date="2026-11-23"/><release version="4.7.0" date="2026-11-22"/><release version="4.6.0" date="2026-11-18"/><release version="4.5.0" date="2026-11-18"/><release version="4.4.1" date="2026-11-18"/><release version="4.4.0" date="2026-11-18"/><release version="4.3.0" date="2026-11-18"/><release version="4.2.0" date="2026-11-18"/><release version="4.1.0" date="2026-11-18"/><release version="4.0.2" date="2026-11-17"/><release version="4.0.1" date="2026-11-17"/><release version="4.0.0" date="2026-11-17"/><release version="3.0.0" date="2026-11-17"/><release version="1.0.0" date="2026-11-17"/></releases>
+</component>

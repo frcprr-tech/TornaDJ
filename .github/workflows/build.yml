@@ -1,0 +1,71 @@
+# Compila TornaDJ en Linux, Windows y macOS y publica los instaladores como artefactos.
+name: Compilar TornaDJ
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev
+      - name: Compilar
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+      - name: Pruebas del motor
+        run: ./build/TornaDJTests_artefacts/Release/TornaDJTests
+      - name: Empaquetar
+        run: packaging/linux/build-packages.sh build dist
+      - uses: actions/upload-artifact@v4
+        with: { name: TornaDJ-Linux, path: dist/* }
+
+  fedora:
+    runs-on: ubuntu-latest
+    container: fedora:41
+    steps:
+      - run: dnf install -y git rpm-build cmake ninja-build gcc-c++ alsa-lib-devel jack-audio-connection-kit-devel freetype-devel fontconfig-devel libX11-devel libXcomposite-devel libXcursor-devel libXext-devel libXinerama-devel libXrandr-devel libXrender-devel libXi-devel
+      - uses: actions/checkout@v4
+      - name: Compilar el RPM nativo
+        run: rpmbuild -ba --build-in-place --define "_rpmdir $PWD/dist" packaging/linux/tornadj.spec
+      - uses: actions/upload-artifact@v4
+        with: { name: TornaDJ-Fedora, path: dist/**/*.rpm }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release
+      - name: Pruebas del motor
+        run: build\TornaDJTests_artefacts\Release\TornaDJTests.exe
+      - name: Instalador
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DBuildDir=..\..\build\TornaDJ_artefacts\Release packaging\windows\tornadj.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: TornaDJ-Windows, path: packaging/windows/Output/*.exe }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: |
+          cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build build --config Release
+      - name: Empaquetar
+        run: |
+          mkdir dist
+          ditto -c -k --keepParent build/TornaDJ_artefacts/Release/TornaDJ.app dist/TornaDJ-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: TornaDJ-macOS, path: dist/* }

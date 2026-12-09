@@ -1,0 +1,10 @@
+# Textos de la interfaz que no necesitan explicación en el manual (uno por línea, con el motivo).
+Arrastra una canción aquí          # texto que se ve en un plato vacío
+Aún no ha sonado nada hoy          # aviso del mapa de energía vacío
+Nada trabajando en segundo plano.  # aviso de Actividad vacía
+Graba una sesión con REC: aquí aparecerá para editarla.   # aviso del editor de grabaciones vacío
+↑ ↓ elegir · Intro ejecutar · Esc cerrar   # ayuda dentro del buscador Ctrl+K
+Los agudos llegan hasta            # dato del informe de salud
+Marcada como «está bien así»       # estado del informe de salud
+Cómo usar TornaDJ                  # título del resumen (F1)
+bajar a                            # parte de la frase del límite por horario

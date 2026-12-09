@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=TornaDJ
+GenericName=Software de DJ
+GenericName[en]=DJ Software
+Comment=Mezcla música con dos platos, SYNC, key lock, efectos y controladoras MIDI
+Comment[en]=Two-deck DJ mixing with sync, key lock, effects and MIDI controllers
+Exec=tornadj %F
+Icon=org.tornadj.TornaDJ
+Terminal=false
+Categories=AudioVideo;Audio;Music;Mixer;
+Keywords=dj;mezcla;mix;tornamesa;turntable;bpm;midi;
+MimeType=audio/mpeg;audio/x-wav;audio/wav;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-aiff;
+StartupNotify=true
+StartupWMClass=TornaDJ

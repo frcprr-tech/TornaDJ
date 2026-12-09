@@ -1,0 +1,31 @@
+# Rutas de Linux revisadas: en Windows no se usan o se comprueba antes que existan.
+ui/PartyWindows.cpp:/dev/ttyUSB0          # texto de ejemplo del puerto DMX USB (función solo de Linux)
+ui/MainComponent.cpp:/proc/self/status    # memoryText: en Windows sale antes por platform::
+ui/MainComponent.cpp:/proc/               # processCpu: en Windows usa platform::processCpuSeconds
+ui/MainComponent.cpp:/proc/meminfo        # memoryText (rama de Linux)
+ui/MainComponent.cpp:/usr/bin/notify-send # se comprueba que exista
+library/Export.cpp:/usr/bin:/bin          # grabar CD: solo Linux
+library/Export.cpp:/usr/bin               # grabar CD: solo Linux
+library/Export.cpp:/usr/local/bin         # grabar CD: solo Linux
+library/Export.cpp:/dev/sr                # grabar CD: solo Linux
+library/CdRip.cpp:/usr/bin/cdparanoia     # ripear CD: solo Linux
+library/CdRip.cpp:/usr/local/bin/cdparanoia
+library/CdRip.cpp:/usr/bin/cd-paranoia
+engine/AppAudio.cpp:/usr/bin/env          # sonido de otra aplicación: solo Linux (menú desactivado en Windows)
+engine/AppAudio.cpp:/usr/bin/pactl
+engine/AppAudio.cpp:/bin/pactl
+engine/AppAudio.cpp:/usr/local/bin/pactl
+engine/FFmpeg.cpp:/usr/bin                # después de buscar ffmpeg.exe junto a TornaDJ
+engine/FFmpeg.cpp:/usr/local/bin
+engine/Components.cpp:/usr/bin:/bin       # valor por defecto si no hay PATH
+engine/StemSeparator.cpp:/usr/bin/nice    # se comprueba que exista
+engine/StemSeparator.cpp:/bin/nice
+engine/StemSeparator.cpp:/usr/bin/env
+midi/ControllerPresets.cpp:/usr/share/mixxx/controllers        # presets de Mixxx instalados (si existen)
+midi/ControllerPresets.cpp:/usr/local/share/mixxx/controllers
+video/Video.cpp:/usr/bin/nice             # se comprueba que exista
+video/Video.cpp:/dev/dri/renderD128       # VA-API: solo si existe
+library/CdSource.cpp:/dev/sr0  # dentro de #elif JUCE_LINUX (expulsar); en Windows se usa wincd::eject
+engine/StemSeparator.cpp:/usr/bin/chrt  # se comprueba que exista antes de usarlo (en Windows no existe y no se usa)
+ui/MainComponent.cpp:/tmp/demolib/h_320.mp3  # solo la prueba automática de la cola de stems (TORNADJ_TEST_STEMQUEUE), en Linux
+ui/MainComponent.cpp:/tmp/demolib/h_64.mp3  # solo la prueba automática de la cola de stems (TORNADJ_TEST_STEMQUEUE), en Linux

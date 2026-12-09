@@ -1,0 +1,12 @@
+# TornaDJ: permite a la persona sentada frente al equipo leer las controladoras DJ HID
+# (Native Instruments, Pioneer/AlphaTheta, Denon/Numark/inMusic, Hercules, Reloop, Allen & Heath, Roland, Akai).
+# Solo esas marcas: los teclados y ratones siguen protegidos.
+KERNEL=="hidraw*", ATTRS{idVendor}=="17cc", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="2b73", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="08e4", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="15e4", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="06f8", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="200c", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="22f0", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="0582", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="09e8", TAG+="uaccess"
