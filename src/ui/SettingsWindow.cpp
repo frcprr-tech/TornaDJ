@@ -8,6 +8,7 @@
 #include "engine/StemSeparator.h"
 #include "engine/Components.h"
 #include "engine/Broadcast.h"
+#include "library/Library.h"
 
 namespace torna
 {
@@ -768,6 +769,117 @@ private:
     juce::Label always;
 };
 
+/** Biblioteca › Quitadas: las canciones y carpetas que se quitaron de la biblioteca (sin borrarlas del disco),
+    para verlas y devolverlas con lo que se sabía de cada una (BPM, cues, valoración…). */
+class IgnoredPage : public juce::Component, private juce::ListBoxModel
+{
+public:
+    explicit IgnoredPage (AppContext& c) : ctx (c)
+    {
+        list.setModel (this);
+        list.setRowHeight (44);
+        list.setMultipleSelectionEnabled (true);
+        list.setColour (juce::ListBox::backgroundColourId, colours::panel2);
+        addAndMakeVisible (list);
+        for (auto* b : { &giveBack, &giveBackAll, &reveal }) addAndMakeVisible (b);
+        giveBack.setButtonText (T ("Devolver a la biblioteca"));
+        giveBack.setTooltip (T ("Las elegidas vuelven a la biblioteca con su BPM, cues y valoración (Ctrl o Mayús + clic para elegir varias)"));
+        giveBack.onClick = [this]
+        {
+            juce::StringArray paths;
+            const auto sel = list.getSelectedRows();
+            for (int i = 0; i < sel.size(); ++i) if (sel[i] < (int) items.size()) paths.add (items[(size_t) sel[i]].path);
+            restore (paths);
+        };
+        giveBackAll.setButtonText (T ("Devolver todas"));
+        giveBackAll.onClick = [this]
+        {
+            juce::StringArray paths;
+            for (const auto& it : items) paths.add (it.path);
+            restore (paths);
+        };
+        reveal.setButtonText (T ("Mostrar en la carpeta"));
+        reveal.onClick = [this]
+        {
+            if (const int r = list.getSelectedRow(); r >= 0 && r < (int) items.size()) revealInFileManager (juce::File (items[(size_t) r].path));
+        };
+        reload();
+        setSize (700, 460);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::panel);
+        g.setColour (colours::dim);
+        g.setFont (uiFont (13.0f));
+        g.drawFittedText (T ("Canciones y carpetas que quitaste de la biblioteca con «Quitar de la biblioteca» (clic derecho o Supr). Sus archivos siguen en el disco, "
+                             "pero no vuelven a entrar solos al buscar canciones nuevas. Devuélvelas desde aquí: vuelven con su BPM, cues y valoración. "
+                             "Añadir a mano una carpeta con «+ Añadir carpeta» también devuelve lo que se había quitado de ella."),
+                          juce::Rectangle<int> (16, 10, getWidth() - 32, 58), juce::Justification::topLeft, 4);
+        if (items.empty())
+        {
+            g.setColour (colours::text.withAlpha (0.8f));
+            g.setFont (uiFont (14.0f));
+            g.drawText (T ("No has quitado ninguna canción ni carpeta de la biblioteca."), list.getBounds().reduced (12), juce::Justification::centred);
+        }
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (16);
+        r.removeFromTop (64);
+        auto b = r.removeFromBottom (32);
+        giveBack.setBounds (b.removeFromLeft (220)); b.removeFromLeft (8);
+        giveBackAll.setBounds (b.removeFromLeft (160)); b.removeFromLeft (8);
+        reveal.setBounds (b.removeFromLeft (200));
+        r.removeFromBottom (8);
+        list.setBounds (r);
+    }
+private:
+    int getNumRows() override { return (int) items.size(); }
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
+    {
+        if (row < 0 || row >= (int) items.size()) return;
+        const auto& it = items[(size_t) row];
+        if (selected) { g.setColour (colours::deckA.withAlpha (0.25f)); g.fillRect (0, 0, w, h); }
+        const juce::File f (it.path);
+        const bool exists = it.folder ? f.isDirectory() : f.existsAsFile();
+        g.setColour (it.folder ? colours::deckA : colours::deckB);
+        g.setFont (uiFont (15.0f, true));
+        g.drawText (it.folder ? T ("▣") : T ("♪"), 6, 0, 24, h, juce::Justification::centred);
+        g.setColour (colours::text);
+        g.setFont (uiFont (14.0f, true));
+        g.drawText (it.folder ? T ("Carpeta «") + f.getFileName() + T ("»") : f.getFileNameWithoutExtension(), 36, 3, w - 250, h / 2, juce::Justification::centredLeft, true);
+        g.setColour (colours::dim);
+        g.setFont (uiFont (12.0f));
+        g.drawText (f.getParentDirectory().getFullPathName(), 36, h / 2, w - 250, h / 2 - 3, juce::Justification::centredLeft, true);
+        juce::String right = T ("quitada el ") + juce::Time (it.when).formatted ("%d/%m/%Y");
+        if (it.folder) right = juce::String (it.songs) + (it.songs == 1 ? T (" canción · ") : T (" canciones · ")) + right;
+        if (! exists) right = T ("ya no está en el disco · ") + right;
+        g.drawText (right, w - 210, 0, 200, h, juce::Justification::centredRight, true);
+    }
+    void restore (const juce::StringArray& paths)
+    {
+        if (paths.isEmpty()) return;
+        const int back = ctx.library.unignore (paths);
+        for (const auto& p : paths)
+            if (juce::File (p).isDirectory() && ctx.addLibraryFolder) ctx.addLibraryFolder (juce::File (p));   // vuelve también a «Carpetas de música»
+        if (ctx.libraryChanged) ctx.libraryChanged();
+        ctx.notify (juce::String (back) + (back == 1 ? T (" canción devuelta a la biblioteca") : T (" canciones devueltas a la biblioteca"))
+                    + T (" (las que no tenían datos entran al buscar canciones nuevas)"));
+        reload();
+    }
+    void reload()
+    {
+        items = ctx.library.ignoredItems();
+        list.updateContent();
+        list.deselectAllRows();
+        repaint();
+    }
+    AppContext& ctx;
+    std::vector<Library::Ignored> items;
+    juce::ListBox list;
+    juce::TextButton giveBack, giveBackAll, reveal;
+};
+
 class SettingsContent : public juce::Component, private juce::TextEditor::Listener
 {
 public:
@@ -826,6 +938,8 @@ public:
                { { T ("Acerca de"), [this] { return (juce::Component*) new AboutPage (ctx); } } }, {} });
         add ({ T ("Lo que TornaDJ hace solo"), T ("Las funciones automáticas: qué hace cada una y su interruptor"),
                { { T ("Funciones automáticas"), [this] { return (juce::Component*) new AutoPage (ctx); } } }, {} });
+        add ({ T ("Biblioteca"), T ("Canciones y carpetas quitadas de la biblioteca: verlas y devolverlas"),
+               { { T ("Quitadas de la biblioteca"), [this] { return (juce::Component*) new IgnoredPage (ctx); } } }, {} });
 
         // índice para el buscador: lo que hay DENTRO de cada página
         index = {
@@ -847,6 +961,7 @@ public:
             { 3, 0, T ("Asignar botones de la controladora (aprender)"), "midi aprender asignar controladora botones hid" },
             { 4, 0, T ("Instalar FFmpeg, Demucs, Whisper, Piper"), "componentes instalar ffmpeg demucs whisper piper ia actualizaciones" },
             { 6, 0, T ("Restaurar los ajustes de fábrica"), "restaurar fabrica reiniciar ajustes version licencia" },
+            { 8, 0, T ("Canciones quitadas de la biblioteca (devolverlas)"), "quitadas ignoradas biblioteca devolver eliminar borrar papelera canciones carpetas" },
             { 7, 0, T ("Lo que TornaDJ hace solo (funciones automáticas)"), "automatico solo volumen automatico sonido parejo cuantizar oidos avisos escritorio apagar encender limitador copia" },
         };
         for (int si = 0; si < (int) sections.size(); ++si)
@@ -892,6 +1007,8 @@ public:
         search.clear();
         select (map[t][0], map[t][1]);
     }
+
+    void openAt (int section, int page) { search.clear(); select (section, page); }
 
     /** Los accesos directos («Abrir») de todas las secciones: título y orden que ejecutan (para la revisión). */
     std::vector<std::pair<juce::String, juce::String>> launcherCommands() const
@@ -1124,6 +1241,13 @@ void showSettingsWindow (AppContext& ctx, juce::Component* parent, int initialTa
     setupToolWindow (*w);
     w->setVisible (true);
     w->toFront (true);
+}
+
+void showSettingsAt (AppContext& ctx, juce::Component* parent, int section, int page)
+{
+    showSettingsWindow (ctx, parent, -1);
+    if (auto& w = SettingsWindowImpl::instance(); w != nullptr)
+        if (auto* c = dynamic_cast<SettingsContent*> (windowContent (*w))) c->openAt (section, page);
 }
 
 void closeSettingsWindow() { SettingsWindowImpl::instance().reset(); }

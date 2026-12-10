@@ -170,6 +170,24 @@ public:
     SyncReport syncFolders (const juce::StringArray& folders, const std::atomic<bool>& cancel);
     /** Quita canciones de la biblioteca, las listas y (si se pide) del historial. */
     void removeEntries (const juce::StringArray& paths, bool alsoHistory = false);
+    // --- canciones y carpetas quitadas de la biblioteca a propósito («ignoradas») ---
+    /** Quita de la biblioteca (y de listas y favoritas; el historial se conserva) y las aparta para que no vuelvan
+        a entrar solas al buscar canciones nuevas. Los archivos no se tocan. Las carpetas cuentan con todo lo que tienen dentro. */
+    void forget (const juce::StringArray& files, const juce::StringArray& folders = {});
+    /** Lo que se apartó: una canción o una carpeta entera, con la fecha y lo que se sabía de cada canción
+        (BPM, cues, valoración…), para devolverlo tal cual. */
+    struct Ignored { juce::String path; bool folder = false; juce::int64 when = 0; int songs = 0; };
+    std::vector<Ignored> ignoredItems() const;
+    /** Devuelve a la biblioteca lo apartado (con sus datos, si el archivo sigue ahí). Devuelve cuántas canciones volvieron. */
+    int unignore (const juce::StringArray& paths);
+    /** Si la canción o una carpeta que la contiene se quitó de la biblioteca. */
+    bool isIgnored (const juce::String& path) const;
+    bool isIgnoredFolder (const juce::String& folder) const;
+    /** Añadir a mano una carpeta (o canciones) que se habían quitado: vuelven, con todo lo que tienen dentro. */
+    void unignoreUnder (const juce::String& pathOrFolder);
+    /** Ya no existen en el disco (se mandaron a la papelera): se olvidan del todo, sin apartarlas. */
+    void forgetDeleted (const juce::StringArray& files, const juce::StringArray& folders = {});
+
     /** Una canción cambió de sitio: actualiza biblioteca, listas e historial. */
     void replacePath (const juce::String& from, const juce::String& to);
 
@@ -196,6 +214,9 @@ public:
     void removeTransientRoot (const juce::String& prefix);
     bool isTransient (const juce::String& path) const;
 
+    /** Una canción de la base de datos como JSON y al revés (lo mismo que se guarda en biblioteca.json). */
+    static juce::var entryToVar (const LibEntry& e);
+    static LibEntry entryFromVar (const juce::var& v);
 private:
     static juce::String keyFor (const juce::File& f) { return f.getFullPathName(); }
     mutable juce::CriticalSection lock, saveLock;
@@ -204,6 +225,11 @@ private:
     juce::StringArray transientRoots;
     std::vector<Playlist> lists;
     std::vector<HistorySession> sessions;
+    struct IgnoredRecord { juce::String path; bool folder = false; juce::int64 when = 0; std::vector<juce::var> saved; };
+    std::vector<IgnoredRecord> ignored;
+    bool ignoredLocked (const juce::String& path) const;   // isIgnored con el candado ya puesto
+    void loadIgnored();
+    void saveIgnored() const;
     bool sessionStarted = false;
     void loadExtras();
 public:

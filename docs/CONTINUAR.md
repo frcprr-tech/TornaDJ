@@ -765,3 +765,19 @@ scroll en otras ventanas, mapa de menús, congelón 8 s Linux.
   events (no se redibuja mientras se arrastra; autodesplazamiento cerca de los bordes).
   Prueba de punta a punta: TORNADJ_DEMO_WINDOW=remote con --demo <carpeta> --screenshot abre el servidor
   (8765) a los 3 s; ajustes con remotePin fijo; Playwright con viewport de celular.
+
+## 5.0.22 (2026-12-09)
+- Quitar / eliminar canciones y carpetas (LibraryView::removeSongs, removeFolderFrom, deleteKeyPressed, trashInBackground).
+  Supr = quitar de la biblioteca (en una lista no inteligente: de la lista); Mayús+Supr = a la papelera (siempre pregunta).
+  No se deja si algo está cargado en un plato (loadedInDeck). Antes: makeBackup. Después: onRemoved → cola del automix.
+- Library: «ignoradas» (ignoradas.json, también en las copias de seguridad): forget (archivos y carpetas, guarda
+  entryToVar de cada canción), unignore (las devuelve con sus datos), unignoreUnder (lo llama addFavourite = «+ Añadir
+  carpeta» o soltar), forgetDeleted (eliminadas: se olvidan sin apartar). store(), syncFolders y scanFolder saltan las
+  ignoradas; el árbol oculta las carpetas ignoradas. entryToVar/entryFromVar: la misma serialización que biblioteca.json.
+- library/Trash: companions (portada .jpg/.png, .lrc, .cue, .licencia.txt; no si otra canción con el mismo nombre se
+  queda), moveToTrash (Linux: gio trash y si no la papelera freedesktop de XDG_DATA_HOME con .trashinfo; Windows:
+  File::moveToTrash), hasTrash (Windows: no en USB/red), isProtectedFolder (home, Música, Escritorio…, raíz),
+  isInTrash (lo que está en una papelera no entra en la biblioteca aunque se vigile la carpeta personal).
+  Prueba: TORNADJ_TRASH_SIN_GIO=1 fuerza la papelera propia.
+- Ajustes: sección 8 «Biblioteca» › «Quitadas de la biblioteca» (IgnoredPage); showSettingsAt (ctx, parent, 8, 0)
+  desde Herramientas ▾. ctx.libraryChanged refresca vista y árbol y busca canciones nuevas.

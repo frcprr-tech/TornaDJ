@@ -2,6 +2,7 @@
 // desaparecidas, duplicados y copias de seguridad.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Library.h"
+#include "Trash.h"
 #include "FileNames.h"
 #include "../engine/TagReader.h"
 #include <unordered_map>
@@ -74,6 +75,7 @@ Library::SyncReport Library::syncFolders (const juce::StringArray& folders, cons
             if (cancel.load()) return r;
             const auto f = it.getFile();
             if (! isSupportedAudioFile (f) || ! f.existsAsFile()) continue;
+            if (isIgnored (f.getFullPathName()) || trash::isInTrash (f.getFullPathName())) continue;   // quitada a propósito o en la papelera: no es «nueva»
             onDisk.insert (f.getFullPathName());
             byNameSize.emplace ((f.getFileName() + "|" + juce::String (it.getFileSize())).toStdString(), f.getFullPathName());
             if (onDisk.size() > 200000) break;
@@ -308,7 +310,7 @@ bool Library::makeBackup (const juce::String& reason)
     const auto dir = backupDirectory().getChildFile (juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S"));
     if (! dir.createDirectory()) return false;
     bool any = false;
-    for (auto* n : { "biblioteca.json", "listas.json", "historial.json", "automix.json" })
+    for (auto* n : { "biblioteca.json", "listas.json", "historial.json", "automix.json", "ignoradas.json" })
     {
         const auto f = dataDirectory().getChildFile (n);
         if (f.existsAsFile()) any = f.copyFileTo (dir.getChildFile (n)) || any;
@@ -349,6 +351,9 @@ bool Library::restoreBackup (const juce::File& dir)
     makeBackup (U ("Antes de restaurar la copia del ") + dir.getFileName());
     for (auto* n : { "biblioteca.json", "listas.json", "historial.json", "automix.json" })
         if (dir.getChildFile (n).existsAsFile()) dir.getChildFile (n).copyFileTo (dataDirectory().getChildFile (n));
+    // las quitadas de la biblioteca: las de la copia (una copia anterior a esta función no tiene ninguna)
+    if (dir.getChildFile ("ignoradas.json").existsAsFile()) dir.getChildFile ("ignoradas.json").copyFileTo (dataDirectory().getChildFile ("ignoradas.json"));
+    else dataDirectory().getChildFile ("ignoradas.json").deleteFile();
     {
         const juce::ScopedLock sl (lock);
         entries.clear(); lists.clear(); sessions.clear();
@@ -357,5 +362,186 @@ bool Library::restoreBackup (const juce::File& dir)
     load();
     loadExtras();
     return true;
+}
+
+// ------------------------------------------------------------------------------------------------
+// canciones y carpetas quitadas de la biblioteca a propósito
+namespace
+{
+    // «/música/salsa» contiene «/música/salsa/x.mp3» pero no «/música/salsa vieja/x.mp3»
+    bool under (const juce::String& path, const juce::String& folder)
+    {
+        const auto sep = juce::File::getSeparatorString();
+        const auto f = folder.endsWith (sep) ? folder : folder + sep;
+       #if JUCE_WINDOWS
+        return path.startsWithIgnoreCase (f);
+       #else
+        return path.startsWith (f);
+       #endif
+    }
+    bool samePath (const juce::String& a, const juce::String& b)
+    {
+       #if JUCE_WINDOWS
+        return a.equalsIgnoreCase (b);
+       #else
+        return a == b;
+       #endif
+    }
+}
+
+bool Library::ignoredLocked (const juce::String& path) const
+{
+    for (const auto& r : ignored)
+        if (r.folder ? (samePath (path, r.path) || under (path, r.path)) : samePath (path, r.path)) return true;
+    return false;
+}
+
+bool Library::isIgnored (const juce::String& path) const
+{
+    const juce::ScopedLock sl (lock);
+    return ignoredLocked (path);
+}
+
+bool Library::isIgnoredFolder (const juce::String& folder) const
+{
+    const juce::ScopedLock sl (lock);
+    for (const auto& r : ignored)
+        if (r.folder && (samePath (folder, r.path) || under (folder, r.path))) return true;
+    return false;
+}
+
+void Library::forget (const juce::StringArray& files, const juce::StringArray& folders)
+{
+    const auto now = juce::Time::currentTimeMillis();
+    juce::StringArray gone;
+    {
+        const juce::ScopedLock sl (lock);
+        auto take = [&] (const juce::String& p, std::vector<juce::var>& saved)
+        {
+            if (auto it = entries.find (p); it != entries.end()) { saved.push_back (entryToVar (it->second)); gone.add (p); }
+        };
+        for (const auto& folder : folders)
+        {
+            IgnoredRecord r; r.path = folder; r.folder = true; r.when = now;
+            for (const auto& [p, e] : entries) if (under (p, folder)) { r.saved.push_back (entryToVar (e)); gone.add (p); }
+            for (const auto& l : lists) for (const auto& p : l.paths) if (under (p, folder)) gone.addIfNotAlreadyThere (p);
+            // una carpeta que contiene a otra ya apartada: se juntan en una sola
+            for (auto it = ignored.begin(); it != ignored.end();)
+                if (under (it->path, folder) || samePath (it->path, folder)) { for (auto& v : it->saved) r.saved.push_back (v); it = ignored.erase (it); }
+                else ++it;
+            ignored.push_back (std::move (r));
+        }
+        for (const auto& f : files)
+        {
+            if (ignoredLocked (f)) continue;
+            IgnoredRecord r; r.path = f; r.when = now;
+            take (f, r.saved);
+            ignored.push_back (std::move (r));
+        }
+    }
+    removeEntries (gone);   // también de las listas (las favoritas son una marca de la canción: se van con ella)
+    saveIgnored();
+}
+
+void Library::forgetDeleted (const juce::StringArray& files, const juce::StringArray& folders)
+{
+    juce::StringArray gone (files);
+    {
+        const juce::ScopedLock sl (lock);
+        for (const auto& folder : folders)
+        {
+            for (const auto& [p, e] : entries) if (under (p, folder)) gone.add (p);
+            for (const auto& l : lists) for (const auto& p : l.paths) if (under (p, folder)) gone.addIfNotAlreadyThere (p);
+            ignored.erase (std::remove_if (ignored.begin(), ignored.end(), [&] (const IgnoredRecord& r)
+                                           { return samePath (r.path, folder) || under (r.path, folder); }), ignored.end());
+        }
+        for (const auto& f : files)
+            ignored.erase (std::remove_if (ignored.begin(), ignored.end(), [&] (const IgnoredRecord& r) { return ! r.folder && samePath (r.path, f); }), ignored.end());
+    }
+    removeEntries (gone);
+    saveIgnored();
+}
+
+std::vector<Library::Ignored> Library::ignoredItems() const
+{
+    const juce::ScopedLock sl (lock);
+    std::vector<Ignored> out;
+    for (const auto& r : ignored) out.push_back ({ r.path, r.folder, r.when, r.folder ? (int) r.saved.size() : 1 });
+    std::sort (out.begin(), out.end(), [] (const Ignored& a, const Ignored& b) { return a.when > b.when; });
+    return out;
+}
+
+int Library::unignore (const juce::StringArray& paths)
+{
+    int back = 0;
+    {
+        const juce::ScopedLock sl (lock);
+        for (auto it = ignored.begin(); it != ignored.end();)
+        {
+            bool match = false;
+            for (const auto& p : paths) if (samePath (p, it->path)) match = true;
+            if (! match) { ++it; continue; }
+            for (const auto& v : it->saved)
+            {
+                auto e = entryFromVar (v);
+                // vuelve con lo que se sabía (BPM, cues, valoración…) si el archivo sigue ahí; si cambió, se vuelve a leer al verlo
+                if (e.path.isNotEmpty() && juce::File (e.path).existsAsFile() && entries.find (e.path) == entries.end()) { entries[e.path] = e; ++back; }
+            }
+            if (! it->folder && it->saved.empty() && juce::File (it->path).existsAsFile()) ++back;   // no tenía datos: entrará al buscar
+            it = ignored.erase (it);
+            dirty = true;
+        }
+    }
+    saveIgnored();
+    return back;
+}
+
+void Library::unignoreUnder (const juce::String& pathOrFolder)
+{
+    juce::StringArray back;
+    {
+        const juce::ScopedLock sl (lock);
+        for (const auto& r : ignored)
+            if (samePath (r.path, pathOrFolder) || under (r.path, pathOrFolder) || (r.folder && under (pathOrFolder, r.path))) back.add (r.path);
+    }
+    if (! back.isEmpty()) unignore (back);
+}
+
+void Library::loadIgnored()
+{
+    const auto j = juce::JSON::parse (dataDirectory().getChildFile ("ignoradas.json"));
+    const juce::ScopedLock sl (lock);
+    ignored.clear();
+    if (const auto* arr = j["items"].getArray())
+        for (const auto& v : *arr)
+        {
+            IgnoredRecord r;
+            r.path = v["p"].toString(); r.folder = (bool) v["carpeta"]; r.when = (juce::int64) v["at"];
+            if (const auto* sv = v["datos"].getArray()) for (const auto& x : *sv) r.saved.push_back (x);
+            if (r.path.isNotEmpty()) ignored.push_back (std::move (r));
+        }
+}
+
+void Library::saveIgnored() const
+{
+    juce::Array<juce::var> arr;
+    {
+        const juce::ScopedLock sl (lock);
+        for (const auto& r : ignored)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("p", r.path); o->setProperty ("carpeta", r.folder); o->setProperty ("at", r.when);
+            juce::Array<juce::var> sv; for (const auto& x : r.saved) sv.add (x);
+            o->setProperty ("datos", sv);
+            arr.add (juce::var (o));
+        }
+    }
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("version", 1);
+    root->setProperty ("items", arr);
+    const auto f = dataDirectory().getChildFile ("ignoradas.json");
+    if (arr.isEmpty() && ! f.existsAsFile()) return;
+    juce::TemporaryFile tmp (f);
+    if (tmp.getFile().replaceWithText (juce::JSON::toString (juce::var (root), false))) tmp.overwriteTargetFileWithTemporary();
 }
 } // namespace torna

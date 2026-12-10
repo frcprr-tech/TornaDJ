@@ -35,6 +35,7 @@
 #include "engine/Components.h"
 #include "ai/AiTools.h"
 #include "party/Remote.h"
+#include "library/Trash.h"
 #include "lights/Lights.h"
 #include "sync/Clock.h"
 #include "mix/MixEdit.h"
@@ -1381,6 +1382,92 @@ int main (int argc, char** argv)
         // carpeta desconectada (USB): nada se declara desaparecido
         auto r3 = lib.syncFolders ({ music.getChildFile ("no-conectada").getFullPathName() }, cancel);
         check (r3.missing.isEmpty(), "Una memoria desconectada no borra nada");
+        music.deleteRecursively();
+    }
+
+    std::cout << "\nBiblioteca: quitar canciones y carpetas (sin borrarlas) y la papelera\n";
+    {
+        const auto music = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("tornadj-pruebas-quitar");
+        music.deleteRecursively();
+        music.getChildFile ("sub").createDirectory();
+        auto mk = [&] (const juce::String& rel, int bytes)
+        {
+            juce::MemoryBlock mb ((size_t) bytes); for (int i = 0; i < bytes; ++i) mb[(size_t) i] = (char) (i * 5 + bytes);
+            music.getChildFile (rel).replaceWithData (mb.getData(), mb.getSize());
+        };
+        mk ("a.mp3", 3100); mk ("b.mp3", 4100); mk ("sub/c.flac", 5100);
+        const auto a = music.getChildFile ("a.mp3").getFullPathName(), c = music.getChildFile ("sub/c.flac").getFullPathName();
+        std::atomic<bool> cancel { false };
+        {
+            Library lib;
+            lib.syncFolders ({ music.getFullPathName() }, cancel);
+            lib.storeRating (juce::File (a), 4);
+            lib.createPlaylist ("Quitar-prueba");
+            lib.addToPlaylist ("Quitar-prueba", { a, c });
+            lib.forget ({ a });
+            LibEntry e;
+            const bool goneA = ! lib.lookupFast (a, e) && lib.isIgnored (a) && ! lib.playlistPaths ("Quitar-prueba").contains (a) && juce::File (a).existsAsFile();
+            auto r = lib.syncFolders ({ music.getFullPathName() }, cancel);
+            LibEntry st; st.path = a; st.title = "a"; lib.store (st);
+            check (goneA && r.added.isEmpty() && r.missing.isEmpty() && ! lib.lookupFast (a, e),
+                   "Quitar de la biblioteca: sale de la biblioteca y de las listas, el archivo sigue y no vuelve a entrar solo", r.added.joinIntoString (","));
+            lib.forget ({}, { music.getChildFile ("sub").getFullPathName() });
+            const auto r2 = lib.syncFolders ({ music.getFullPathName() }, cancel);
+            check (! lib.lookupFast (c, e) && lib.isIgnoredFolder (music.getChildFile ("sub").getFullPathName()) && lib.isIgnored (c)
+                   && ! lib.isIgnored (music.getChildFile ("b.mp3").getFullPathName()) && r2.added.isEmpty() && lib.ignoredItems().size() == 2,
+                   "Quitar una carpeta entera: todo lo de dentro (y sus subcarpetas) queda fuera", juce::String ((int) lib.ignoredItems().size()));
+        }
+        {
+            Library lib2;   // se recuerda al volver a abrir TornaDJ
+            LibEntry e;
+            const bool persisted = lib2.isIgnored (a) && lib2.isIgnored (c);
+            const int back = lib2.unignore ({ a });
+            const bool withData = lib2.lookupFast (a, e) && e.rating == 4 && ! lib2.isIgnored (a);
+            lib2.unignoreUnder (music.getFullPathName());   // «+ Añadir carpeta» de la carpeta de arriba devuelve lo de dentro
+            check (persisted && back == 1 && withData && lib2.lookupFast (c, e) && lib2.ignoredItems().empty(),
+                   "Devolver: vuelven con sus datos (valoración, BPM, cues) y se recuerda al reiniciar", juce::String (back));
+            lib2.deletePlaylist ("Quitar-prueba");
+            lib2.forgetDeleted ({ a }, { music.getChildFile ("sub").getFullPathName() });
+            check (! lib2.lookupFast (a, e) && ! lib2.lookupFast (c, e) && ! lib2.isIgnored (a) && lib2.ignoredItems().empty(),
+                   "Eliminadas del disco: se olvidan del todo (sin quedar apartadas)");
+            lib2.removeEntries ({ music.getChildFile ("b.mp3").getFullPathName() });
+        }
+        // acompañantes: portada y letra se van con la canción, salvo que otra canción con el mismo nombre se quede
+        mk ("tema.mp3", 2000); mk ("tema.jpg", 100); mk ("tema.lrc", 100); mk ("otro.jpg", 100);
+        const auto comp = trash::companions (music.getChildFile ("tema.mp3"));
+        mk ("tema.flac", 2000);
+        const auto comp2 = trash::companions (music.getChildFile ("tema.mp3"));
+        const auto comp3 = trash::companions (music.getChildFile ("tema.mp3"), { music.getChildFile ("tema.flac").getFullPathName() });
+        check (comp.size() == 2 && comp2.isEmpty() && comp3.size() == 2, "Acompañantes: portada y letra con la canción (no si otra con su nombre se queda)",
+               juce::String (comp.size()) + "/" + juce::String (comp2.size()) + "/" + juce::String (comp3.size()));
+        check (trash::isProtectedFolder (juce::File::getSpecialLocation (juce::File::userHomeDirectory)) && ! trash::isProtectedFolder (music.getChildFile ("sub")),
+               "La carpeta personal, Música, Escritorio… no se mandan enteras a la papelera");
+        check (trash::isInTrash ("/home/ana/.local/share/Trash/files/x.mp3") && trash::isInTrash ("/media/ana/USB/.Trash-1000/files/x.mp3")
+               && trash::isInTrash ("D:\\$RECYCLE.BIN\\S-1-5\\x.mp3") && ! trash::isInTrash ("/home/ana/Música/Trash Metal/x.mp3"),
+               "Lo que está en la papelera no vuelve a entrar en la biblioteca (aunque vigiles tu carpeta personal)");
+       #if ! JUCE_WINDOWS
+        {
+            // papelera estándar (la del escritorio sin «gio»): el archivo se va y queda su ficha con la ruta original
+            const auto home = music.getChildFile ("datos");
+            const auto oldXdg = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+            setenv ("XDG_DATA_HOME", home.getFullPathName().toRawUTF8(), 1);
+            setenv ("TORNADJ_TRASH_SIN_GIO", "1", 1);
+            mk (juce::String::fromUTF8 ("Canción 1.mp3"), 1000);
+            const auto song = music.getChildFile (juce::String::fromUTF8 ("Canción 1.mp3"));
+            juce::String err;
+            const bool ok = trash::moveToTrash (song, err) && ! song.exists();
+            const auto info = home.getChildFile ("Trash/info").getChildFile (juce::String::fromUTF8 ("Canción 1.mp3.trashinfo")).loadFileAsString();
+            const bool inTrash = home.getChildFile ("Trash/files").getChildFile (juce::String::fromUTF8 ("Canción 1.mp3")).existsAsFile();
+            mk (juce::String::fromUTF8 ("Canción 1.mp3"), 1000);   // otra con el mismo nombre: «Canción 1 (2).mp3» en la papelera
+            const bool ok2 = trash::moveToTrash (song, err) && home.getChildFile ("Trash/files").getChildFile (juce::String::fromUTF8 ("Canción 1 (2).mp3")).existsAsFile();
+            const bool dirOk = trash::moveToTrash (music.getChildFile ("sub"), err) && ! music.getChildFile ("sub").exists()
+                               && home.getChildFile ("Trash/files/sub/c.flac").existsAsFile();
+            unsetenv ("TORNADJ_TRASH_SIN_GIO");
+            if (oldXdg.isNotEmpty()) setenv ("XDG_DATA_HOME", oldXdg.toRawUTF8(), 1); else unsetenv ("XDG_DATA_HOME");
+            check (ok && inTrash && ok2 && dirOk && info.contains ("[Trash Info]") && info.contains ("Path=") && info.contains ("Canci%C3%B3n%201.mp3") && info.contains ("DeletionDate="),
+                   "Papelera: archivo y carpeta a la papelera, con su ruta original para «Restaurar»", err + " " + info.replace ("\n", " | "));
+        }
+       #endif
         music.deleteRecursively();
     }
 

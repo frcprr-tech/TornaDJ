@@ -390,6 +390,7 @@ struct AppContext
     std::function<void()> healthReport;
     std::function<void (const juce::File& folder)> addLibraryFolder;
     std::function<void()> listsChanged;
+    std::function<void()> libraryChanged;   // volvieron canciones a la biblioteca: refrescar la vista y el árbol y buscar las nuevas
     std::function<void (const juce::String& path)> revealInLibrary;   // «Ver en la biblioteca»
     std::function<void (const juce::String& path)> showHealthOf;      // informe de salud de una canción   // se crearon listas o cambiaron: repintar el árbol   // a «Carpetas de música», sin cambiar la vista
     std::function<void()> marksChanged;   // repintar las listas

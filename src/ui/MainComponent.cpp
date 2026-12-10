@@ -879,6 +879,21 @@ MainComponent::MainComponent (AudioEngine& engine, Library& lib, juce::AudioDevi
             addAndMakeVisible (b);
         }
     }
+    // canciones o carpetas quitadas de la biblioteca o mandadas a la papelera: también salen de la cola del automix
+    library.onRemoved = [this] (const juce::StringArray& files, const juce::StringArray& folders)
+    {
+        std::vector<int> rows;
+        for (int i = 0; i < (int) amQueue->items.size(); ++i)
+        {
+            if (i == amQueue->current) continue;   // la que suena no (tampoco se deja quitar mientras está en un plato)
+            const juce::File f (amQueue->items[(size_t) i].e.path);
+            bool gone = files.contains (f.getFullPathName());
+            for (const auto& d : folders) gone = gone || f.isAChildOf (juce::File (d));
+            if (gone) rows.push_back (i);
+        }
+        if (! rows.empty()) amQueue->remove (rows);
+        pushRemoteState();
+    };
     library.onAutomixPaths = [this] (const juce::StringArray& paths, bool replace)
     {
         if (paths.isEmpty()) { notify (T ("No hay canciones que añadir")); return; }
@@ -1337,6 +1352,7 @@ MainComponent::MainComponent (AudioEngine& engine, Library& lib, juce::AudioDevi
         freeMusic->setVisible (true); freeMusic->toFront (true);
     };
     ctx.addLibraryFolder = [this] (const juce::File& f) { library.addFolderQuietly (f); };
+    ctx.libraryChanged = [this] { library.refreshFromLibrary(); library.rebuildTree(); library.syncNow (false); };
     ctx.listsChanged = [this] { library.rebuildTree(); };
     ctx.revealInLibrary = [this] (const juce::String& path) { library.revealFile (path); };
     ctx.showHealthOf = [this] (const juce::String& path)

@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "Trash.h"
 #include "../engine/Analyzer.h"
 #include "../engine/TagReader.h"
 #include "../engine/FFmpeg.h"
@@ -42,6 +43,86 @@ juce::File Library::dataDirectory()
     return dir;
 }
 
+juce::var Library::entryToVar (const LibEntry& e)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("p", e.path); o->setProperty ("t", e.title); o->setProperty ("a", e.artist);
+    o->setProperty ("al", e.album); o->setProperty ("ge", e.genre); o->setProperty ("y", e.year);
+    o->setProperty ("co", e.comment); o->setProperty ("r", e.rating);
+    if (e.tags.isNotEmpty()) o->setProperty ("tg", e.tags);
+    if (e.health >= 0) { o->setProperty ("hs", e.health); if (e.healthInfo.isNotEmpty()) o->setProperty ("hn", e.healthInfo); }
+    if (e.healthOk) o->setProperty ("hok", true);
+    if (e.checksum.isNotEmpty()) { o->setProperty ("ck", e.checksum); o->setProperty ("cks", e.checksumSize); o->setProperty ("ckm", e.checksumMtime); }
+    if (e.license.isNotEmpty()) o->setProperty ("lic", e.license);
+    if (e.favourite) o->setProperty ("fav", true);
+    if (e.mixIn >= 0) o->setProperty ("mi", e.mixIn);
+    if (e.mixOut >= 0) o->setProperty ("mo", e.mixOut);
+    o->setProperty ("ad", e.added);
+    if (e.lastPlayed > 0) { o->setProperty ("lp", e.lastPlayed); o->setProperty ("pc", e.playCount); }
+    o->setProperty ("d", e.duration); o->setProperty ("s", e.size); o->setProperty ("m", e.mtime);
+    o->setProperty ("an", e.analyzed);
+    if (e.gridLocked) o->setProperty ("gl", true);
+    o->setProperty ("bpm", e.analysis.bpm); o->setProperty ("fb", e.analysis.firstBeat);
+    o->setProperty ("key", e.analysis.key); o->setProperty ("g", e.analysis.gainDb); o->setProperty ("en", e.analysis.energy);
+    if (e.analysis.lufs < 0) { o->setProperty ("lufs", e.analysis.lufs); o->setProperty ("pk", e.analysis.peakDb); o->setProperty ("tl", e.analysis.toneLow); o->setProperty ("th", e.analysis.toneHigh); }
+    if (e.analysis.endSound > 0) { o->setProperty ("s0", e.analysis.startSound); o->setProperty ("s1", e.analysis.endSound); }
+    if (e.analysis.hasBands)
+    {
+        juce::StringArray bd;
+        for (float b : e.analysis.bands) bd.add (juce::String (b, 1));
+        o->setProperty ("bd", bd.joinIntoString (","));
+    }
+    if (! e.analysis.sections.empty()) o->setProperty ("sec", structure::encode (e.analysis.sections));
+    if (e.analysis.beats.size() >= 2) { o->setProperty ("beats", beatgrid::encode (e.analysis.beats)); if (e.analysis.beatsBar != 0) o->setProperty ("bbar", e.analysis.beatsBar); }
+    o->setProperty ("cue", e.cues.cue);
+    juce::Array<juce::var> hc;
+    for (auto h : e.cues.hotcues) hc.add (h);
+    o->setProperty ("hc", hc);
+    return juce::var (o);
+}
+
+LibEntry Library::entryFromVar (const juce::var& v)
+{
+    LibEntry e;
+    e.path = v["p"].toString();
+    if (e.path.isEmpty()) return e;
+    e.title = v["t"].toString(); e.artist = v["a"].toString();
+    e.album = v["al"].toString(); e.genre = v["ge"].toString(); e.year = v["y"].toString();
+    e.comment = v["co"].toString(); e.rating = (int) v["r"];
+    e.tags = v["tg"].toString();
+    e.health = v.hasProperty ("hs") ? (int) v["hs"] : -1;
+    e.healthInfo = v["hn"].toString();
+    e.healthOk = (bool) v["hok"];
+    if (v.hasProperty ("ck")) { e.checksum = v["ck"].toString(); e.checksumSize = (juce::int64) v["cks"]; e.checksumMtime = (juce::int64) v["ckm"]; }
+    e.license = v["lic"].toString();
+    if (e.license.isEmpty() && e.path.contains (juce::String::fromUTF8 ("Música libre"))) e.license = readLicense (juce::File (e.path));
+    e.favourite = (bool) v["fav"];
+    e.mixIn = v.hasProperty ("mi") ? (double) v["mi"] : -1.0;
+    e.mixOut = v.hasProperty ("mo") ? (double) v["mo"] : -1.0; e.added = (juce::int64) v["ad"]; e.lastPlayed = (juce::int64) v["lp"]; e.playCount = (int) v["pc"];
+    e.duration = (double) v["d"]; e.size = (juce::int64) v["s"]; e.mtime = (juce::int64) v["m"];
+    e.analyzed = (bool) v["an"];
+    e.analysis.bpm = (double) v["bpm"]; e.analysis.firstBeat = (double) v["fb"];
+    e.gridLocked = (bool) v["gl"];
+    e.analysis.key = v.hasProperty ("key") ? (int) v["key"] : -1;
+    e.analysis.sections = structure::decode (v["sec"].toString());
+    e.analysis.beats = beatgrid::decode (v["beats"].toString());
+    e.analysis.beatsBar = (int) v["bbar"];
+    e.analysis.gainDb = (float) (double) v["g"];
+    if (v.hasProperty ("lufs")) { e.analysis.lufs = (float) (double) v["lufs"]; e.analysis.peakDb = (float) (double) v["pk"];
+                                  e.analysis.toneLow = (float) (double) v["tl"]; e.analysis.toneHigh = (float) (double) v["th"]; }
+    if (v.hasProperty ("bd"))
+    {
+        const auto parts = juce::StringArray::fromTokens (v["bd"].toString(), ",", {});
+        if (parts.size() == 10) { for (int k = 0; k < 10; ++k) e.analysis.bands[(size_t) k] = parts[k].getFloatValue(); e.analysis.hasBands = true; }
+    }
+    if (v.hasProperty ("s0")) { e.analysis.startSound = (float) (double) v["s0"]; e.analysis.endSound = (float) (double) v["s1"]; }
+    e.analysis.energy = v.hasProperty ("en") ? (float) (double) v["en"] : analyzer::estimateEnergy (e.analysis.bpm, e.analysis.gainDb);
+    e.cues.cue = (double) v["cue"];
+    if (const auto* hc = v["hc"].getArray())
+        for (int i = 0; i < juce::jmin (kNumHotcues, hc->size()); ++i) e.cues.hotcues[(size_t) i] = (double) (*hc)[i];
+    return e;
+}
+
 void Library::load()
 {
     const auto file = dataDirectory().getChildFile ("biblioteca.json");
@@ -70,43 +151,8 @@ void Library::load()
     const juce::ScopedLock sl (lock);
     for (const auto& v : *arr)
     {
-        LibEntry e;
-        e.path = v["p"].toString();
+        auto e = entryFromVar (v);
         if (e.path.isEmpty()) continue;
-        e.title = v["t"].toString(); e.artist = v["a"].toString();
-        e.album = v["al"].toString(); e.genre = v["ge"].toString(); e.year = v["y"].toString();
-        e.comment = v["co"].toString(); e.rating = (int) v["r"];
-        e.tags = v["tg"].toString();
-        e.health = v.hasProperty ("hs") ? (int) v["hs"] : -1;
-        e.healthInfo = v["hn"].toString();
-        e.healthOk = (bool) v["hok"];
-        if (v.hasProperty ("ck")) { e.checksum = v["ck"].toString(); e.checksumSize = (juce::int64) v["cks"]; e.checksumMtime = (juce::int64) v["ckm"]; }
-        e.license = v["lic"].toString();
-        if (e.license.isEmpty() && e.path.contains (juce::String::fromUTF8 ("Música libre"))) e.license = readLicense (juce::File (e.path));
-        e.favourite = (bool) v["fav"];
-        e.mixIn = v.hasProperty ("mi") ? (double) v["mi"] : -1.0;
-        e.mixOut = v.hasProperty ("mo") ? (double) v["mo"] : -1.0; e.added = (juce::int64) v["ad"]; e.lastPlayed = (juce::int64) v["lp"]; e.playCount = (int) v["pc"];
-        e.duration = (double) v["d"]; e.size = (juce::int64) v["s"]; e.mtime = (juce::int64) v["m"];
-        e.analyzed = (bool) v["an"];
-        e.analysis.bpm = (double) v["bpm"]; e.analysis.firstBeat = (double) v["fb"];
-        e.gridLocked = (bool) v["gl"];
-        e.analysis.key = v.hasProperty ("key") ? (int) v["key"] : -1;
-        e.analysis.sections = structure::decode (v["sec"].toString());
-        e.analysis.beats = beatgrid::decode (v["beats"].toString());
-        e.analysis.beatsBar = (int) v["bbar"];
-        e.analysis.gainDb = (float) (double) v["g"];
-        if (v.hasProperty ("lufs")) { e.analysis.lufs = (float) (double) v["lufs"]; e.analysis.peakDb = (float) (double) v["pk"];
-                                      e.analysis.toneLow = (float) (double) v["tl"]; e.analysis.toneHigh = (float) (double) v["th"]; }
-        if (v.hasProperty ("bd"))
-        {
-            const auto parts = juce::StringArray::fromTokens (v["bd"].toString(), ",", {});
-            if (parts.size() == 10) { for (int k = 0; k < 10; ++k) e.analysis.bands[(size_t) k] = parts[k].getFloatValue(); e.analysis.hasBands = true; }
-        }
-        if (v.hasProperty ("s0")) { e.analysis.startSound = (float) (double) v["s0"]; e.analysis.endSound = (float) (double) v["s1"]; }
-        e.analysis.energy = v.hasProperty ("en") ? (float) (double) v["en"] : analyzer::estimateEnergy (e.analysis.bpm, e.analysis.gainDb);
-        e.cues.cue = (double) v["cue"];
-        if (const auto* hc = v["hc"].getArray())
-            for (int i = 0; i < juce::jmin (kNumHotcues, hc->size()); ++i) e.cues.hotcues[(size_t) i] = (double) (*hc)[i];
         entries[e.path] = e;
     }
 }
@@ -138,40 +184,7 @@ void Library::save()
     {
         for (const auto& e : snapshot)
         {
-            auto* o = new juce::DynamicObject();
-            o->setProperty ("p", e.path); o->setProperty ("t", e.title); o->setProperty ("a", e.artist);
-            o->setProperty ("al", e.album); o->setProperty ("ge", e.genre); o->setProperty ("y", e.year);
-            o->setProperty ("co", e.comment); o->setProperty ("r", e.rating);
-            if (e.tags.isNotEmpty()) o->setProperty ("tg", e.tags);
-            if (e.health >= 0) { o->setProperty ("hs", e.health); if (e.healthInfo.isNotEmpty()) o->setProperty ("hn", e.healthInfo); }
-            if (e.healthOk) o->setProperty ("hok", true);
-            if (e.checksum.isNotEmpty()) { o->setProperty ("ck", e.checksum); o->setProperty ("cks", e.checksumSize); o->setProperty ("ckm", e.checksumMtime); }
-            if (e.license.isNotEmpty()) o->setProperty ("lic", e.license);
-            if (e.favourite) o->setProperty ("fav", true);
-            if (e.mixIn >= 0) o->setProperty ("mi", e.mixIn);
-            if (e.mixOut >= 0) o->setProperty ("mo", e.mixOut);
-            o->setProperty ("ad", e.added);
-            if (e.lastPlayed > 0) { o->setProperty ("lp", e.lastPlayed); o->setProperty ("pc", e.playCount); }
-            o->setProperty ("d", e.duration); o->setProperty ("s", e.size); o->setProperty ("m", e.mtime);
-            o->setProperty ("an", e.analyzed);
-            if (e.gridLocked) o->setProperty ("gl", true);
-            o->setProperty ("bpm", e.analysis.bpm); o->setProperty ("fb", e.analysis.firstBeat);
-            o->setProperty ("key", e.analysis.key); o->setProperty ("g", e.analysis.gainDb); o->setProperty ("en", e.analysis.energy);
-            if (e.analysis.lufs < 0) { o->setProperty ("lufs", e.analysis.lufs); o->setProperty ("pk", e.analysis.peakDb); o->setProperty ("tl", e.analysis.toneLow); o->setProperty ("th", e.analysis.toneHigh); }
-            if (e.analysis.endSound > 0) { o->setProperty ("s0", e.analysis.startSound); o->setProperty ("s1", e.analysis.endSound); }
-            if (e.analysis.hasBands)
-            {
-                juce::StringArray bd;
-                for (float b : e.analysis.bands) bd.add (juce::String (b, 1));
-                o->setProperty ("bd", bd.joinIntoString (","));
-            }
-            if (! e.analysis.sections.empty()) o->setProperty ("sec", structure::encode (e.analysis.sections));
-            if (e.analysis.beats.size() >= 2) { o->setProperty ("beats", beatgrid::encode (e.analysis.beats)); if (e.analysis.beatsBar != 0) o->setProperty ("bbar", e.analysis.beatsBar); }
-            o->setProperty ("cue", e.cues.cue);
-            juce::Array<juce::var> hc;
-            for (auto h : e.cues.hotcues) hc.add (h);
-            o->setProperty ("hc", hc);
-            arr.add (juce::var (o));
+            arr.add (entryToVar (e));
         }
     }
     auto* root = new juce::DynamicObject();
@@ -235,6 +248,7 @@ void Library::store (const LibEntry& e)
     const juce::ScopedLock sl (lock);
     for (const auto& r : transientRoots)
         if (r.isNotEmpty() && e.path.startsWith (r)) { transientEntries[e.path] = e; return; }   // el CD: solo en memoria
+    if (ignoredLocked (e.path)) return;   // se quitó de la biblioteca a propósito: no vuelve sola
     entries[e.path] = e;
     dirty = true;
 }
@@ -391,7 +405,7 @@ void Library::scanFolder (const juce::File& folder, bool recursive, int generati
         for (const auto& it : juce::RangedDirectoryIterator (folder, recursive, "*", juce::File::findFiles))
         {
             if (scanGeneration.load() != generation) return;
-            if (isSupportedAudioFile (it.getFile())) files.add (it.getFile());
+            if (isSupportedAudioFile (it.getFile()) && ! isIgnored (it.getFile().getFullPathName()) && ! trash::isInTrash (it.getFile().getFullPathName())) files.add (it.getFile());
             if (files.size() > 20000) break;
         }
         files.sort();
@@ -481,6 +495,7 @@ namespace torna
 // Listas, listas inteligentes, historial, etiquetas y valoración
 void Library::loadExtras()
 {
+    loadIgnored();
     const juce::ScopedLock sl (lock);
     const auto lj = juce::JSON::parse (dataDirectory().getChildFile ("listas.json"));
     if (const auto* arr = lj["lists"].getArray())

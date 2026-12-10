@@ -91,6 +91,15 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
     const LibEntry* entryForRow (int row) const;
+    void deleteKeyPressed (int lastRowSelected) override;   // Supr: quitar de la biblioteca · Mayús+Supr: a la papelera
+
+    /** Quitar canciones de la biblioteca (fromDisk = false: el archivo no se toca y no vuelve a entrar solo) o
+        mandarlas a la papelera con sus acompañantes (portada, letra…). Pregunta antes de tocar el disco. */
+    void removeSongs (const juce::StringArray& paths, bool fromDisk);
+    /** Lo mismo con una carpeta entera del árbol. */
+    void removeFolderFrom (const juce::File& folder, bool fromDisk);
+    /** Lo quitado salió también de la cola del automix (lo pone la ventana principal). */
+    std::function<void (const juce::StringArray& files, const juce::StringArray& folders)> onRemoved;
 
     // listas, historial y exportación
     void showPlaylist (const juce::String& name);
@@ -147,6 +156,9 @@ private:
     void startAnalysis();
     void editMyTags (const juce::StringArray& paths);
     void showRowMenu (int row);
+    juce::String loadedInDeck (const juce::StringArray& files, const juce::File& folder) const;   // «plato A» si está cargada
+    void afterRemoval (const juce::StringArray& files, const juce::StringArray& folders);
+    void trashInBackground (juce::Array<juce::File> items, juce::StringArray songs, juce::StringArray folders, bool forever);
 
     AppContext& ctx;
     std::vector<LibEntry> all;

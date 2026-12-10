@@ -49,6 +49,8 @@ inline const std::vector<Shortcut>& shortcuts()
         { "F11",          "Vista",   "Pantalla completa / ventana" },
         { "Ctrl+K",       "Programa", "Buscar una canción o cualquier acción (paleta de comandos)" },
         { "Ctrl+F",       "Programa", "Ir al buscador de la biblioteca" },
+        { "Supr",         "Programa", "Quitar de la biblioteca (en una lista tuya: de la lista)" },
+        { "Mayús+Supr",   "Programa", "Eliminar del disco (a la papelera; pregunta antes)" },
         { "Ctrl+,",       "Programa", "Ajustes" },
         { "Ctrl+I",       "Programa", "Actividad: tareas en segundo plano y avisos" },
         { "Ctrl+T",       "Programa", "Lista de comprobación antes del evento" },

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TornaDJ VERSION 5.0.21 LANGUAGES C CXX)
+project(TornaDJ VERSION 5.0.22 LANGUAGES C CXX)
 # «-beta1» mientras es una versión de prueba; vacío en la versión final
 set(TORNADJ_VERSION_SUFFIX "")
 
@@ -68,6 +68,7 @@ set(TORNADJ_ENGINE_SOURCES
     src/library/EqCurves.cpp
     src/library/Processed.cpp
     src/library/Repair.cpp
+    src/library/Trash.cpp
     src/library/Health.cpp
     src/library/Export.cpp
     src/library/CdRip.cpp

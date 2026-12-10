@@ -1,4 +1,6 @@
 #include "LibraryView.h"
+#include "library/Trash.h"
+#include "SettingsWindow.h"
 #include "library/EqCurves.h"
 #include "library/CdSource.h"
 #include "engine/Lyrics.h"
@@ -51,7 +53,7 @@ public:
             checked = true;
             hasSubs = false;
             for (const auto& e : juce::RangedDirectoryIterator (folder, false, "*", juce::File::findDirectories))
-                if (! e.getFile().isHidden()) { hasSubs = true; break; }
+                if (! e.getFile().isHidden() && ! view.ctx.library.isIgnoredFolder (e.getFile().getFullPathName())) { hasSubs = true; break; }
         }
         return hasSubs;
     }
@@ -62,7 +64,7 @@ public:
         if (! open || getNumSubItems() > 0) return;
         juce::Array<juce::File> subs;
         for (const auto& e : juce::RangedDirectoryIterator (folder, false, "*", juce::File::findDirectories))
-            if (! e.getFile().isHidden()) subs.add (e.getFile());
+            if (! e.getFile().isHidden() && ! view.ctx.library.isIgnoredFolder (e.getFile().getFullPathName())) subs.add (e.getFile());   // las quitadas no se ven
         subs.sort();
         for (const auto& s : subs) addSubItem (new FolderItem (view, s, false));
     }
@@ -568,6 +570,7 @@ void LibraryView::saveFavourites()
 
 void LibraryView::addFavourite (const juce::File& folder)
 {
+    ctx.library.unignoreUnder (folder.getFullPathName());   // añadirla a mano devuelve lo que se había quitado de ella
     favourites.addIfNotAlreadyThere (folder.getFullPathName());
     saveFavourites();
     rebuildTree();
@@ -1220,6 +1223,17 @@ void LibraryView::showRowMenu (int row)
     menu.addSeparator();
     menu.addItem (T ("Exportar la selección a USB o carpeta…"), [this, paths] { exportList (T ("Selección"), paths, 0); });
     menu.addItem (T ("Mostrar en la carpeta"), [f] { revealInFileManager (f); });
+    if (source != Source::Missing)
+    {
+        menu.addSeparator();
+        const auto n = paths.size() > 1 ? juce::String (paths.size()) + " " : juce::String();
+        menu.addItem (paths.size() > 1 ? T ("Quitar estas ") + n + T ("de la biblioteca (los archivos no se tocan)   Supr")
+                                       : T ("Quitar de la biblioteca (el archivo no se toca)   Supr"),
+                      [this, paths] { removeSongs (paths, false); });
+        menu.addItem (paths.size() > 1 ? T ("Eliminar estas ") + n + T ("del disco (a la papelera)…   Mayús+Supr")
+                                       : T ("Eliminar del disco (a la papelera)…   Mayús+Supr"),
+                      [this, paths] { removeSongs (paths, true); });
+    }
     menu.showMenuAsync (juce::PopupMenu::Options());
 }
 
@@ -2275,6 +2289,9 @@ void LibraryView::folderMenu (const juce::File& folder, bool isRoot)
             rebuildTree();
         });
     m.addItem (T ("Abrir en el gestor de archivos"), [folder] { openExternal (folder.getFullPathName()); });
+    m.addSeparator();
+    m.addItem (T ("Quitar la carpeta de la biblioteca (los archivos no se tocan)"), [this, folder] { removeFolderFrom (folder, false); });
+    m.addItem (T ("Eliminar la carpeta del disco (a la papelera)…"), ! trash::isProtectedFolder (folder), false, [this, folder] { removeFolderFrom (folder, true); });
     m.showMenuAsync ({});
 }
 
@@ -2302,6 +2319,11 @@ void LibraryView::toolsMenu()
     }
     m.addItem (T ("Buscar canciones nuevas y desaparecidas ahora"), [this] { syncNow (true); });
     m.addItem (T ("Buscar canciones duplicadas…"), [this] { showDuplicates(); });
+    {
+        const auto n = (int) ctx.library.ignoredItems().size();
+        m.addItem (T ("Canciones quitadas de la biblioteca (") + juce::String (n) + T ("): verlas y devolverlas…"),
+                   [this] { showSettingsAt (ctx, getTopLevelComponent(), 8, 0); });
+    }
     // «Pasar un CD», «Sonido parejo» y «Restaurar» están en MÚSICA ▾ (arriba) y en el clic derecho de las canciones
     m.addItem (T ("Reparar nombres de archivo con caracteres raros…"), [this]
     {
@@ -2708,5 +2730,241 @@ void LibraryView::showBackups()
         else if (r == 2) safe->ctx.notify (lib.makeBackup (T ("Copia manual")) ? T ("Copia de seguridad hecha") : T ("No se pudo hacer la copia"));
         else if (r == 3) { Library::backupDirectory().createDirectory(); openExternal (Library::backupDirectory().getFullPathName()); }
     }), true);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Quitar canciones y carpetas: de la biblioteca (el archivo no se toca) o del disco (a la papelera)
+juce::String LibraryView::loadedInDeck (const juce::StringArray& files, const juce::File& folder) const
+{
+    for (int d = 0; d < kNumDecks; ++d)
+        if (auto t = ctx.engine.getTrack (d))
+        {
+            const auto p = t->file.getFullPathName();
+            if (files.contains (p) || (folder != juce::File() && t->file.isAChildOf (folder)))
+                return T ("«") + t->file.getFileNameWithoutExtension() + T ("» está cargada en el plato ") + juce::String::charToString ((juce::juce_wchar) ('A' + d));
+        }
+    return {};
+}
+
+void LibraryView::deleteKeyPressed (int)
+{
+    const auto paths = selectedPaths();
+    if (paths.isEmpty() || source == Source::Cd) return;
+    for (const auto& p : paths) if (cdsource::isCdTrackPath (p) || ctx.library.isTransient (p)) return;
+    const bool shift = juce::ModifierKeys::currentModifiers.isShiftDown();
+    if (source == Source::Missing)
+    {
+        // ya no existen: lo mismo que «Quitar de la biblioteca y de las listas» de su menú
+        ctx.library.removeEntries (paths);
+        all.erase (std::remove_if (all.begin(), all.end(), [&] (const LibEntry& e) { return paths.contains (e.path); }), all.end());
+        applyFilter();
+        return;
+    }
+    if (source == Source::Playlist && ! shift)
+    {
+        // en una lista tuya, Supr la saca de la lista (la canción sigue en la biblioteca)
+        bool smart = false;
+        for (const auto& pl : ctx.library.playlists()) if (pl.name == currentList) smart = pl.smart;
+        if (! smart)
+        {
+            auto listPaths = ctx.library.playlistPaths (currentList);
+            juce::Array<int> idx;
+            for (const auto& p : paths) if (const int i = listPaths.indexOf (p); i >= 0) { idx.add (i); listPaths.set (i, {}); }
+            idx.sort();
+            for (int k = idx.size(); --k >= 0;) ctx.library.removeFromPlaylist (currentList, idx[k]);
+            ctx.notify (juce::String (idx.size()) + T (" canción(es) quitada(s) de la lista «") + currentList + T ("» (siguen en la biblioteca)"));
+            showPlaylist (currentList);
+            return;
+        }
+    }
+    removeSongs (paths, shift);
+}
+
+void LibraryView::afterRemoval (const juce::StringArray& files, const juce::StringArray& folders)
+{
+    auto gone = [&] (const juce::String& p)
+    {
+        if (files.contains (p)) return true;
+        for (const auto& f : folders) if (juce::File (p).isAChildOf (juce::File (f))) return true;
+        return false;
+    };
+    all.erase (std::remove_if (all.begin(), all.end(), [&] (const LibEntry& e) { return gone (e.path); }), all.end());
+    table.deselectAllRows();
+    applyFilter();
+    if (onRemoved) onRemoved (files, folders);
+    if (! folders.isEmpty())
+    {
+        bool favChanged = false;
+        for (const auto& f : folders)
+            for (int i = favFolders.size(); --i >= 0;)
+                if (juce::File (favFolders[i]) == juce::File (f) || juce::File (favFolders[i]).isAChildOf (juce::File (f))) { favFolders.remove (i); favChanged = true; }
+        if (favChanged) ctx.props.getUserSettings()->setValue ("favFolders", favFolders.joinIntoString ("\n"));
+        rebuildTree();
+        bool showing = false;
+        for (const auto& f : folders) if (currentFolder == juce::File (f) || currentFolder.isAChildOf (juce::File (f))) showing = true;
+        if (source == Source::Folder && showing) showAllLibrary();
+    }
+}
+
+void LibraryView::removeSongs (const juce::StringArray& pathsIn, bool fromDisk)
+{
+    juce::StringArray paths;
+    for (const auto& p : pathsIn) if (p.isNotEmpty() && ! cdsource::isCdTrackPath (p) && ! ctx.library.isTransient (p)) paths.addIfNotAlreadyThere (p);
+    if (paths.isEmpty()) return;
+    if (const auto busy = loadedInDeck (paths, {}); busy.isNotEmpty())
+    {
+        ctx.notify (T ("No se puede quitar: ") + busy + T (". Carga otra en ese plato (o espera a que termine) y vuelve a intentarlo."));
+        return;
+    }
+    const auto name = [] (const juce::String& p) { return juce::File (p).getFileNameWithoutExtension(); };
+    if (! fromDisk)
+    {
+        ctx.library.makeBackup (paths.size() == 1 ? T ("Antes de quitar «") + name (paths[0]) + T ("» de la biblioteca")
+                                                  : T ("Antes de quitar ") + juce::String (paths.size()) + T (" canciones de la biblioteca"));
+        ctx.library.forget (paths);
+        afterRemoval (paths, {});
+        ctx.notify ((paths.size() == 1 ? T ("«") + name (paths[0]) + T ("» quitada de la biblioteca")
+                                       : juce::String (paths.size()) + T (" canciones quitadas de la biblioteca"))
+                    + T (". Los archivos siguen en tu disco y no volverán a entrar solos. Para devolverlas: Herramientas ▾ › Canciones quitadas de la biblioteca."));
+        return;
+    }
+    // del disco: la canción y lo que la acompaña (portada, letra, .cue, licencia)
+    juce::Array<juce::File> items;
+    int extra = 0, noTrash = 0;
+    for (const auto& p : paths)
+    {
+        const juce::File f (p);
+        if (! f.existsAsFile()) continue;
+        items.add (f);
+        if (! trash::hasTrash (f)) ++noTrash;
+        for (const auto& c : trash::companions (f, paths)) { items.addIfNotAlreadyThere (c); ++extra; }
+    }
+    if (items.isEmpty()) { ctx.notify (T ("Esos archivos ya no están en el disco")); return; }
+    juce::String msg;
+    for (int i = 0; i < juce::jmin (8, paths.size()); ++i) msg << T ("•  ") << name (paths[i]) << "\n";
+    if (paths.size() > 8) msg << T ("…y ") << (paths.size() - 8) << T (" más\n");
+    msg << "\n";
+    if (extra > 0) msg << T ("También se ") << (extra == 1 ? T ("va ") : T ("van ")) << extra << (extra == 1 ? T (" archivo que ") : T (" archivos que "))
+                       << (paths.size() == 1 ? T ("la ") : T ("las ")) << (extra == 1 ? T ("acompaña") : T ("acompañan"))
+                       << T (" (portada, letra, índice de pistas o licencia).\n");
+    msg << T ("Salen también de la biblioteca, de las listas y de la cola del automix (el historial las conserva).\n");
+    if (noTrash == 0) msg << T ("\nVan a la papelera de tu sistema: desde ahí las puedes recuperar.");
+    else msg << T ("\n¡Atención! ") << (noTrash == paths.size() ? T ("Están") : juce::String (noTrash) + T (" están"))
+             << T (" en una unidad sin papelera (memoria USB, tarjeta o unidad de red): se borrarán PARA SIEMPRE.");
+    juce::Component::SafePointer<LibraryView> safe (this);
+    juce::AlertWindow::showOkCancelBox (noTrash > 0 ? juce::MessageBoxIconType::WarningIcon : juce::MessageBoxIconType::QuestionIcon,
+        paths.size() == 1 ? T ("¿Eliminar «") + name (paths[0]) + T ("» del disco?") : T ("¿Eliminar ") + juce::String (paths.size()) + T (" canciones del disco?"),
+        msg, noTrash > 0 ? T ("Sí, eliminar") : T ("Mover a la papelera"), T ("Cancelar"), nullptr,
+        juce::ModalCallbackFunction::create ([safe, items, paths] (int r)
+        {
+            if (safe == nullptr || r == 0) return;
+            safe->ctx.library.makeBackup (paths.size() == 1 ? T ("Antes de eliminar «") + juce::File (paths[0]).getFileNameWithoutExtension() + T ("» del disco")
+                                                            : T ("Antes de eliminar ") + juce::String (paths.size()) + T (" canciones del disco"));
+            safe->trashInBackground (items, paths, {}, false);
+        }));
+}
+
+void LibraryView::removeFolderFrom (const juce::File& folder, bool fromDisk)
+{
+    if (! folder.isDirectory()) return;
+    if (const auto busy = loadedInDeck ({}, folder); busy.isNotEmpty())
+    {
+        ctx.notify (T ("No se puede quitar la carpeta: ") + busy + T (". Carga otra en ese plato (o espera a que termine) y vuelve a intentarlo."));
+        return;
+    }
+    int songs = 0, others = 0;
+    for (const auto& it : juce::RangedDirectoryIterator (folder, true, "*", juce::File::findFiles))
+    {
+        if (isSupportedAudioFile (it.getFile())) ++songs; else ++others;
+        if (songs + others > 200000) break;
+    }
+    const bool isRoot = favourites.contains (folder.getFullPathName());
+    const auto title = folder.getFileName();
+    if (! fromDisk)
+    {
+        ctx.library.makeBackup (T ("Antes de quitar la carpeta «") + title + T ("» de la biblioteca"));
+        if (isRoot) { favourites.removeString (folder.getFullPathName()); saveFavourites(); }   // y deja de vigilarse
+        ctx.library.forget ({}, { folder.getFullPathName() });
+        afterRemoval ({}, { folder.getFullPathName() });
+        ctx.notify (T ("Carpeta «") + title + T ("» quitada de la biblioteca (") + juce::String (songs) + T (" canciones). Los archivos siguen en tu disco y no volverán a entrar solos. ")
+                    + T ("Para devolverla: Herramientas ▾ › Canciones quitadas de la biblioteca, o «+ Añadir carpeta»."));
+        return;
+    }
+    if (trash::isProtectedFolder (folder))
+    {
+        ctx.notify (T ("«") + title + T ("» es una carpeta del sistema (tu carpeta personal, Música, Escritorio…): TornaDJ no la manda entera a la papelera. Puedes quitarla de la biblioteca."));
+        return;
+    }
+    const bool noTrash = ! trash::hasTrash (folder);
+    juce::String msg;
+    msg << T ("Contiene ") << songs << (songs == 1 ? T (" canción") : T (" canciones"));
+    if (others > 0) msg << T (" y ") << others << (others == 1 ? T (" archivo más") : T (" archivos más")) << T (" (portadas, letras u otros)");
+    msg << T (". Todo lo que hay dentro, con sus subcarpetas, se va con ella.\n")
+        << T ("Sale también de la biblioteca, de las listas y de la cola del automix (el historial las conserva).\n")
+        << T ("Carpeta: ") << folder.getFullPathName() << "\n";
+    msg << (noTrash ? T ("\n¡Atención! Está en una unidad sin papelera (memoria USB, tarjeta o unidad de red): se borrará PARA SIEMPRE.")
+                    : T ("\nVa a la papelera de tu sistema: desde ahí la puedes recuperar."));
+    juce::Component::SafePointer<LibraryView> safe (this);
+    juce::AlertWindow::showOkCancelBox (noTrash ? juce::MessageBoxIconType::WarningIcon : juce::MessageBoxIconType::QuestionIcon,
+        T ("¿Eliminar la carpeta «") + title + T ("» del disco?"), msg, noTrash ? T ("Sí, eliminar") : T ("Mover a la papelera"), T ("Cancelar"), nullptr,
+        juce::ModalCallbackFunction::create ([safe, folder, isRoot, title] (int r)
+        {
+            if (safe == nullptr || r == 0) return;
+            safe->ctx.library.makeBackup (T ("Antes de eliminar la carpeta «") + title + T ("» del disco"));
+            if (isRoot) { safe->favourites.removeString (folder.getFullPathName()); safe->saveFavourites(); }
+            safe->trashInBackground ({ folder }, {}, { folder.getFullPathName() }, false);
+        }));
+}
+
+void LibraryView::trashInBackground (juce::Array<juce::File> items, juce::StringArray songs, juce::StringArray folders, bool forever)
+{
+    juce::Component::SafePointer<LibraryView> safe (this);
+    ctx.notify (forever ? T ("Borrando…") : T ("Mandando a la papelera…"));
+    juce::Thread::launch ([safe, items, songs, folders, forever]
+    {
+        juce::Array<juce::File> failed;
+        juce::String why;
+        for (const auto& f : items)
+        {
+            juce::String err;
+            // sin papelera en esa unidad, la persona ya aceptó que se borra para siempre
+            const bool ok = forever || ! trash::hasTrash (f) ? trash::deleteForever (f) : trash::moveToTrash (f, err);
+            if (! ok || f.exists()) { failed.add (f); if (why.isEmpty()) why = err; }
+        }
+        juce::MessageManager::callAsync ([safe, items, songs, folders, forever, failed, why]
+        {
+            if (safe == nullptr) return;
+            juce::StringArray goneSongs, goneFolders;
+            for (const auto& p : songs) if (! juce::File (p).exists()) goneSongs.add (p);
+            for (const auto& p : folders) if (! juce::File (p).exists()) goneFolders.add (p);
+            safe->ctx.library.forgetDeleted (goneSongs, goneFolders);
+            safe->afterRemoval (goneSongs, goneFolders);
+            const int n = goneSongs.size(), nf = goneFolders.size();
+            if (n + nf > 0)
+                safe->ctx.notify ((nf > 0 ? T ("Carpeta «") + juce::File (goneFolders[0]).getFileName() + T ("»") : n == 1 ? T ("«") + juce::File (goneSongs[0]).getFileNameWithoutExtension() + T ("»")
+                                                                                                                        : juce::String (n) + T (" canciones"))
+                                  + (forever ? T (" borrada(s) para siempre") : T (" en la papelera (desde ahí se puede recuperar)")));
+            if (failed.isEmpty()) return;
+            juce::StringArray fSongs, fFolders;
+            for (const auto& f : failed) { if (songs.contains (f.getFullPathName())) fSongs.add (f.getFullPathName()); if (folders.contains (f.getFullPathName())) fFolders.add (f.getFullPathName()); }
+            if (forever || (fSongs.isEmpty() && fFolders.isEmpty()))
+            {
+                safe->ctx.notify (T ("No se pudo eliminar «") + failed[0].getFileName() + T ("»") + (failed.size() > 1 ? T (" (y ") + juce::String (failed.size() - 1) + T (" más)") : juce::String())
+                                  + T (". ¿Está abierto en otro programa o no tienes permiso en esa carpeta?"));
+                return;
+            }
+            // no hubo papelera: se pregunta otra vez, ahora para borrar para siempre
+            juce::String msg;
+            msg << T ("No se pudo mandar a la papelera «") << failed[0].getFileName() << T ("»")
+                << (failed.size() > 1 ? T (" ni ") + juce::String (failed.size() - 1) + T (" archivo(s) más") : juce::String()) << ".\n";
+            if (why.isNotEmpty()) msg << T ("Motivo: ") << why << "\n";
+            msg << T ("\n¿Borrarlo PARA SIEMPRE? No se podrá recuperar.");
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, T ("Sin papelera"), msg, T ("Borrar para siempre"), T ("Cancelar"), nullptr,
+                juce::ModalCallbackFunction::create ([safe, failed, fSongs, fFolders] (int r)
+                {
+                    if (safe != nullptr && r != 0) safe->trashInBackground (failed, fSongs, fFolders, true);
+                }));
+        });
+    });
 }
 } // namespace torna
