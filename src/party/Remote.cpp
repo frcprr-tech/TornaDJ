@@ -46,7 +46,7 @@ juce::String RemoteControl::handle (const juce::String& path, const juce::String
     }
     if (action != "estado")
     {
-        static const juce::StringArray known { "play", "siguiente", "volumen", "crossfader", "mic", "jingle", "pad", "automix", "grabar", "energia", "agregar" };
+        static const juce::StringArray known { "play", "siguiente", "volumen", "crossfader", "mic", "jingle", "pad", "automix", "grabar", "energia", "agregar", "cola" };
         if (! known.contains (action)) return "{\"error\":\"accion\"}";
         const auto arg = q["a"];
         if (onCommand) juce::MessageManager::callAsync ([fn = onCommand, action, arg] { fn (action, arg); });
@@ -67,6 +67,16 @@ juce::String RemoteControl::handle (const juce::String& path, const juce::String
     juce::Array<juce::var> up;
     for (auto& s : state.upcoming) up.add (s);
     o->setProperty ("proximas", up);
+    juce::Array<juce::var> full;
+    for (auto& it : state.queue)
+    {
+        auto* q = new juce::DynamicObject();
+        q->setProperty ("t", it.title); q->setProperty ("a", it.artist); q->setProperty ("d", (int) it.duration);
+        q->setProperty ("h", it.startsAt); q->setProperty ("suena", it.playingNow); q->setProperty ("salta", it.skipped);
+        q->setProperty ("i", it.index); q->setProperty ("k", it.key);
+        full.add (juce::var (q));
+    }
+    o->setProperty ("colaLista", full); o->setProperty ("colaSonadas", state.queuePlayed);
     return juce::JSON::toString (juce::var (o), true);
 }
 } // namespace torna

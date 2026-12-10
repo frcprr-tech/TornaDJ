@@ -1831,6 +1831,36 @@ void MainComponent::pushRemoteState()
     for (int i = 0; i < (int) amQueue->items.size() && s.upcoming.size() < 12; ++i)
         if (const auto& it = amQueue->items[(size_t) i]; ! it.played && i != amQueue->current)
             s.upcoming.add (it.e.title + (it.e.artist.isNotEmpty() ? T (" — ") + it.e.artist : juce::String()));
+    // la cola entera («Ver la cola» en el celular): la que suena y las que faltan, en orden, con la hora
+    // aproximada a la que empieza cada una (misma cuenta que «termina hacia las…»: cada mezcla solapa unos segundos)
+    {
+        const double overlap = amQueue->settings.mixSeconds > 0 ? amQueue->settings.mixSeconds : 6.0;
+        const double nowLeft = amPanel != nullptr ? amPanel->nowLeft : 0.0;
+        double at = juce::jmax (0.0, nowLeft - overlap);
+        const auto now = juce::Time::getCurrentTime();
+        if (amQueue->current >= 0 && amQueue->current < (int) amQueue->items.size())
+        {
+            const auto& e = amQueue->items[(size_t) amQueue->current].e;
+            RemoteControl::State::QueueItem q; q.title = e.title; q.artist = e.artist; q.duration = e.duration; q.playingNow = true;
+            q.index = amQueue->current; q.key = remoteQueueKey (e.path);
+            s.queue.push_back (q);
+        }
+        for (int i = 0; i < (int) amQueue->items.size() && s.queue.size() < 300; ++i)
+        {
+            const auto& it = amQueue->items[(size_t) i];
+            if (i == amQueue->current) continue;
+            if (it.played) { ++s.queuePlayed; continue; }
+            RemoteControl::State::QueueItem q; q.title = it.e.title; q.artist = it.e.artist; q.duration = it.e.duration;
+            q.index = i; q.key = remoteQueueKey (it.e.path);
+            q.skipped = amQueue->isDamaged (i);
+            if (! q.skipped)
+            {
+                if (am.on) q.startsAt = clockText (now + juce::RelativeTime::seconds (at));
+                at += juce::jmax (0.0, it.e.duration - overlap);
+            }
+            s.queue.push_back (q);
+        }
+    }
     remote.setState (s);
 }
 
@@ -1947,6 +1977,66 @@ void MainComponent::enqueue (const juce::String& path, int at, const juce::Strin
     }, 8);
 }
 
+juce::String MainComponent::remoteQueueKey (const juce::String& path)
+{
+    return juce::String::toHexString (path.hashCode64());
+}
+
+int MainComponent::remoteQueueRow (int hint, const juce::String& key) const
+{
+    // la posición que vio el celular; si la cola cambió entre medias, se busca la misma canción entre las pendientes
+    const auto& items = amQueue->items;
+    auto matches = [&] (int i) { return i >= 0 && i < (int) items.size() && remoteQueueKey (items[(size_t) i].e.path) == key; };
+    if (matches (hint)) return hint;
+    int best = -1;
+    for (int i = 0; i < (int) items.size(); ++i)
+        if (matches (i) && ! items[(size_t) i].played && (best < 0 || std::abs (i - hint) < std::abs (best - hint))) best = i;
+    return best;
+}
+
+void MainComponent::remoteQueueCommand (const juce::String& arg)
+{
+    // «acción:posición:huella[:destino:huella destino]» (destino «fin» = al final de la cola)
+    const auto parts = juce::StringArray::fromTokens (arg, ":", "");
+    if (parts.size() < 3) return;
+    const auto action = parts[0];
+    const int row = remoteQueueRow (parts[1].getIntValue(), parts[2]);
+    auto& q = *amQueue;
+    if (row < 0) { notify (T ("Control remoto: la cola cambió mientras tanto; vuelve a intentarlo")); return; }
+    const auto title = q.items[(size_t) row].e.title;
+    if (action == "sonar")
+    {
+        if (row == q.current) return;
+        amLog ("celular: que suene ya " + juce::File (q.items[(size_t) row].e.path).getFileName());
+        if (amPanel != nullptr && amPanel->onPlayNow) amPanel->onPlayNow (row);   // lo mismo que el doble clic en la cola
+        return;
+    }
+    if (row == q.current) { notify (T ("Control remoto: la que está sonando no se mueve ni se quita")); return; }
+    if (action == "siguiente")
+    {
+        q.items[(size_t) row].played = q.items[(size_t) row].finished = false;
+        const int next = q.nextIndex();
+        if (next >= 0 && next != row) q.move (row, next);
+        else q.changed();
+        notify (T ("Desde el celular: «") + title + T ("» sonará a continuación"));
+    }
+    else if (action == "mover" && parts.size() >= 4)
+    {
+        int to = (int) q.items.size();
+        if (parts[3] != "fin")
+        {
+            to = remoteQueueRow (parts[3].getIntValue(), parts[4]);
+            if (to < 0) { notify (T ("Control remoto: la cola cambió mientras tanto; vuelve a intentarlo")); return; }
+        }
+        if (to != row && to != row + 1) q.move (row, to);   // «delante de» esa canción (o al final)
+    }
+    else if (action == "quitar")
+    {
+        q.remove ({ row });
+        notify (T ("Desde el celular: «") + title + T ("» quitada de la cola del automix"));
+    }
+}
+
 void MainComponent::runRemoteCommand (const juce::String& c, const juce::String& a)
 {
     auto& g = ctx.engine.global();
@@ -1971,6 +2061,7 @@ void MainComponent::runRemoteCommand (const juce::String& c, const juce::String&
         }
         if (path.isNotEmpty()) enqueue (path, mode == "siguiente" ? amQueue->nextIndex() : -1, T ("Desde el celular"));
     }
+    else if (c == "cola") remoteQueueCommand (a);
     else if (c == "energia")
     {
         voice::Command vc; vc.kind = a.getIntValue() > 0 ? voice::Command::MoreEnergy : (a.getIntValue() < 0 ? voice::Command::LessEnergy : voice::Command::KeepEnergy);
@@ -4961,6 +5052,9 @@ void MainComponent::runDemo (const juce::StringArray& files, const juce::File& s
         // ventanas con la cola del automix llena: TORNADJ_DEMO_WINDOW=checklist|health
         if (const auto win = juce::SystemStats::getEnvironmentVariable ("TORNADJ_DEMO_WINDOW", {}); win.isNotEmpty())
         {
+            // prueba del control remoto con la cola llena: el servidor se abre ya (puerto 8765)
+            if (win == "remote")
+                juce::Timer::callAfterDelay (3000, [this] { if (! requestServer.isRunning()) requestServer.start (8765); ctx.openRemote(); });
             juce::Timer::callAfterDelay (wait - 2500, [this, win]
             {
                 if (win == "checklist") showChecklist();

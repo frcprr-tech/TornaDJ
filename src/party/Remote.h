@@ -21,11 +21,25 @@ public:
         juce::String queueEnds, warning;    // hora a la que se acaba y aviso de «se acaba»
         juce::StringArray jingles, pads;
         juce::StringArray upcoming;         // las próximas de la cola del automix («Título — Artista»)
+        /** La cola completa del automix, para verla entera en el celular («Ver la cola»). */
+        struct QueueItem
+        {
+            juce::String title, artist;
+            juce::String startsAt;          // hora aproximada a la que empieza (solo con el automix encendido)
+            double duration = 0;
+            bool playingNow = false;        // la que suena
+            bool skipped = false;           // dañada o bloqueada por el horario familiar: el automix la salta
+            int index = -1;                 // posición en la cola del automix (para sonarla o moverla desde el celular)
+            juce::String key;               // huella de la ruta: comprueba que la cola no cambió entre medias
+        };
+        std::vector<QueueItem> queue;
+        int queuePlayed = 0;                // las que ya sonaron (no se listan)
     };
     RemoteControl();
     juce::String pin;                       // 4 cifras
     void newPin();
-    /** Acciones (se ejecutan en el hilo de mensajes): cmd = play, siguiente, volumen, crossfader, mic, jingle, pad, automix, grabar, energia. */
+    /** Acciones (se ejecutan en el hilo de mensajes): cmd = play, siguiente, volumen, crossfader, mic, jingle, pad, automix, grabar, energia, agregar,
+        cola («acción:posición:huella[:posición destino:huella destino]»: sonar, siguiente, mover, quitar). */
     std::function<void (const juce::String& cmd, const juce::String& arg)> onCommand;
     void setState (const State& s) { const juce::ScopedLock sl (lock); state = s; }
     State getState() const { const juce::ScopedLock sl (lock); return state; }

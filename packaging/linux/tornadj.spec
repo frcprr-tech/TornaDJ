@@ -1,6 +1,6 @@
 # Compilar en Fedora desde el código:  rpmbuild -ba --build-in-place packaging/linux/tornadj.spec
 Name:           tornadj
-Version:        5.0.20
+Version:        5.0.21
 Release:        1%{?dist}
 Summary:        Software de DJ de dos platos
 License:        AGPL-3.0-or-later
@@ -36,5 +36,9 @@ DESTDIR=%{buildroot} cmake --install build --component tornadj
 %{_datadir}/icons/hicolor/*/apps/org.tornadj.TornaDJ.*
 
 %changelog
+* Wed Dec 09 2026 TornaDJ <frcprr-tech@users.noreply.github.com> - 5.0.21-1
+- Arreglos para Windows: canciones desaparecidas o movidas, artista y título desde el nombre.
+- Control remoto: desde la cola del automix, sonar ya, a continuación, reordenar y quitar.
+
 * Wed Dec 09 2026 TornaDJ <frcprr-tech@users.noreply.github.com> - 5.0.20-1
 - Ver el capítulo «Novedades» del manual.

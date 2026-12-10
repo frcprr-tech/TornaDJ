@@ -1,4 +1,4 @@
-# TornaDJ 5.0.20
+# TornaDJ 5.0.21
 
 **[⬇ Descargar la última versión](https://github.com/frcprr-tech/TornaDJ/releases/latest)** (Linux .deb, .rpm y portable · Windows 10/11 de 64 bits) · Manual completo en PDF y HTML en la misma página.
 
@@ -77,14 +77,14 @@ Se instala como cualquier otra aplicación, no funciona en el navegador.
 
 ## Instalar en Windows
 
-Descarga **`TornaDJ-5.0.20-windows-x64-instalador.exe`** de la [página de descargas](https://github.com/frcprr-tech/TornaDJ/releases/latest) y ábrelo. Funciona en **Windows 10 (versión 1607 o posterior) y Windows 11 de 64 bits**; en Windows 7 y 8 no (el manual explica por qué y qué hacer con un PC viejo). Como el instalador no está firmado, Windows puede avisar «Windows protegió su PC»: **Más información → Ejecutar de todas formas**.
+Descarga **`TornaDJ-5.0.21-windows-x64-instalador.exe`** de la [página de descargas](https://github.com/frcprr-tech/TornaDJ/releases/latest) y ábrelo. Funciona en **Windows 10 (versión 1607 o posterior) y Windows 11 de 64 bits**; en Windows 7 y 8 no (el manual explica por qué y qué hacer con un PC viejo). Como el instalador no está firmado, Windows puede avisar «Windows protegió su PC»: **Más información → Ejecutar de todas formas**.
 
 ## Instalar en Linux
 
 **Paquete .deb** (Ubuntu 24.04 o posterior, Linux Mint 22, Debian 13, Pop!_OS 24.04…):
 
 ```bash
-sudo apt install ./tornadj_5.0.20_amd64.deb
+sudo apt install ./tornadj_5.0.21_amd64.deb
 ```
 
 Después aparece **TornaDJ** en el menú de aplicaciones. Para desinstalarlo: `sudo apt remove tornadj`.
@@ -92,8 +92,8 @@ Después aparece **TornaDJ** en el menú de aplicaciones. Para desinstalarlo: `s
 **Paquete .rpm** (Fedora 40 o posterior, openSUSE Tumbleweed, RHEL/Alma/Rocky 10…):
 
 ```bash
-sudo dnf install ./tornadj-5.0.20-1.x86_64.rpm        # Fedora / RHEL
-sudo zypper install ./tornadj-5.0.20-1.x86_64.rpm     # openSUSE
+sudo dnf install ./tornadj-5.0.21-1.x86_64.rpm        # Fedora / RHEL
+sudo zypper install ./tornadj-5.0.21-1.x86_64.rpm     # openSUSE
 ```
 
 El paquete instala también FFmpeg y Python. **Demucs** (stems de calidad de estudio, licencia MIT) se instala desde la propia aplicación: **Ajustes → Componentes → Instalar Demucs**, o con `tornadj --instalar-demucs`.
@@ -101,8 +101,8 @@ El paquete instala también FFmpeg y Python. **Demucs** (stems de calidad de est
 **Versión portable** (cualquier distribución con glibc 2.39 o posterior, sin permisos de administrador):
 
 ```bash
-tar xzf TornaDJ-5.0.20-linux-amd64.tar.gz
-cd TornaDJ-5.0.20-linux-amd64
+tar xzf TornaDJ-5.0.21-linux-amd64.tar.gz
+cd TornaDJ-5.0.21-linux-amd64
 ./instalar.sh        # se instala en ~/.local (./desinstalar.sh para quitarlo)
 ```
 

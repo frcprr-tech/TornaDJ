@@ -747,3 +747,21 @@ scroll en otras ventanas, mapa de menús, congelón 8 s Linux.
 - Restaurar: preset «CD con rayones», cuenta de clics al abrir, comprobación antes/después en el informe,
   `cleanTitle` (sin «01 - » repetidos), `LibraryView::addFolderQuietly` describe las canciones nuevas y refresca.
 - AlertWindow::addCustomComponent escribe el nombre del componente encima: a los ToggleButton se les borra el nombre.
+
+## 5.0.21 (2026-12-09)
+- Compilación automática en GitHub (.github/workflows/build.yml): Ubuntu, Fedora (rpmbuild con la receta, %check con
+  _GLIBCXX_ASSERTIONS) y Windows (Visual Studio del equipo, -T ClangCL, SQLite de vcpkg). Mac solo a mano (en pausa).
+  Con JUCE descargado por FetchContent, las opciones de libwebp/Harfbuzz usan TORNADJ_JUCE_SRC (antes ${JUCE_DIR} vacío).
+- LibraryMaint::syncFolders: el prefijo de la carpeta vigilada usaba «/» → en Windows nunca había desaparecidas ni movidas.
+  Ahora File::getSeparatorString() (y sin distinguir mayúsculas en Windows).
+- identify::guessFromFileName: quitaba carpeta y extensión con juce::File("/" + nombre) → en Windows dejaba «/03 - …».
+- repair::undo: si moveToTrash falla (sin papelera), se borra la reparada.
+- Pruebas solo de Linux (cdparanoia falso, nombres Latin-1, Demucs falso) con #if ! JUCE_WINDOWS.
+- Control remoto, cola del automix: cada elemento de colaLista lleva «i» (índice en AutomixQueue::items) y «k»
+  (hex de hashCode64 de la ruta). La orden «cola» = «acción:i:k[:i destino:k destino | fin:]» con acción sonar,
+  siguiente, mover (delante del destino) o quitar → MainComponent::remoteQueueCommand; remoteQueueRow busca la
+  canción por su huella si la cola cambió (la pendiente más cercana a i). «sonar» reutiliza amPanel->onPlayNow
+  (lo mismo que el doble clic). La página: tocar una canción abre 5 botones; el asa ☰ arrastra con pointer
+  events (no se redibuja mientras se arrastra; autodesplazamiento cerca de los bordes).
+  Prueba de punta a punta: TORNADJ_DEMO_WINDOW=remote con --demo <carpeta> --screenshot abre el servidor
+  (8765) a los 3 s; ajustes con remotePin fijo; Playwright con viewport de celular.

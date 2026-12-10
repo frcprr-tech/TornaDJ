@@ -354,6 +354,9 @@ private:
     juce::CriticalSection liveTitleLock;
     juce::String liveTitle, liveArtist;
     void runRemoteCommand (const juce::String& cmd, const juce::String& arg);
+    void remoteQueueCommand (const juce::String& arg);          // «Ver la cola» del celular: sonar, a continuación, mover, quitar
+    int remoteQueueRow (int hint, const juce::String& key) const;
+    static juce::String remoteQueueKey (const juce::String& path);
     // canciones para buscar desde el celular (copia segura entre hilos) y música libre encontrada
     juce::CriticalSection searchLock;
     std::vector<RequestServer::Song> searchSongs;

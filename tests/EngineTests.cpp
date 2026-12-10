@@ -2350,6 +2350,12 @@ int main (int argc, char** argv)
         q.set ("pin", "4321");
         const auto blocked = rc.handle ("/api/dj/estado", q, "10.0.0.9", type);
         RemoteControl::State st; st.now = "Cali Pachanguero"; st.playing = true; st.jingles = { "Bienvenida" };
+        {
+            RemoteControl::State::QueueItem a; a.title = "Cali Pachanguero"; a.playingNow = true; a.duration = 300;
+            RemoteControl::State::QueueItem b; b.title = juce::String::fromUTF8 ("Rebelión"); b.artist = "Joe Arroyo"; b.duration = 245; b.startsAt = "21:34"; b.index = 5; b.key = "ab12";
+            RemoteControl::State::QueueItem c; c.title = "Dañada"; c.skipped = true;
+            st.queue = { a, b, c }; st.queuePlayed = 4;
+        }
         rc.setState (st);
         const auto ok = juce::JSON::parse (rc.handle ("/api/dj/estado", q, "10.0.0.5", type));
         juce::String gotCmd, gotArg;
@@ -2361,6 +2367,22 @@ int main (int argc, char** argv)
                && (bool) ok["sonando"] && ok["jingles"].size() == 1, "Página, PIN obligatorio y bloqueo tras 5 intentos fallidos");
         check (acc.contains ("ok") && gotCmd == "volumen" && gotArg == "120" && rc.handle ("/api/dj/borrar", q, "10.0.0.5", type).contains ("error"),
                "Las órdenes llegan al programa (y las desconocidas se rechazan)", gotCmd + " " + gotArg);
+        {
+            const auto cl = ok["colaLista"];
+            check (cl.size() == 3 && (bool) cl[0]["suena"] && cl[1]["t"].toString() == juce::String::fromUTF8 ("Rebelión") && cl[1]["h"].toString() == "21:34"
+                   && (int) cl[1]["d"] == 245 && (bool) cl[2]["salta"] && (int) ok["colaSonadas"] == 4 && page.contains ("Ver la cola del automix"),
+                   "Celular: se ve la cola entera del automix (la que suena, el orden, la hora y las que se saltan)", juce::String (cl.size()));
+        }
+        {
+            // desde la cola: sonar ya, a continuación, mover y quitar (con la posición y la huella de la canción)
+            gotCmd = {}; q.set ("a", "mover:5:ab12:fin:");
+            const auto r = rc.handle ("/api/dj/cola", q, "10.0.0.5", type);
+            for (int i = 0; i < 20 && gotCmd.isEmpty(); ++i) juce::detail::dispatchNextMessageOnSystemQueue (true);
+            const auto cl = ok["colaLista"];
+            check (r.contains ("ok") && gotCmd == "cola" && gotArg == "mover:5:ab12:fin:" && (int) cl[1]["i"] == 5 && cl[1]["k"].toString() == "ab12"
+                   && page.contains ("Sonar ya") && page.contains ("A continuación") && page.contains ("Quitar"),
+                   "Celular: desde la cola se puede sonar, poner a continuación, reordenar y quitar", gotCmd + " " + gotArg);
+        }
     }
 
     std::cout << "\nLuces al ritmo\n";
